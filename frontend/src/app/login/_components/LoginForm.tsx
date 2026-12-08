@@ -42,7 +42,7 @@ export default function LoginForm() {
       const body = await res.json().catch(() => null);
       if (res.ok) {
         // A temporary password blocks every admin route.
-        router.replace(body?.data?.account?.requirePasswordChange ? "/login/ganti-password" : "/");
+        router.replace(body?.data?.account?.requirePasswordChange ? "/login/ganti-password" : "/admin/knowledge");
         return;
       }
       setError(
