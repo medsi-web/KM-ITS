@@ -4,9 +4,8 @@ import { ApiError, defineHandler, readJsonObject } from "../../lib/http.ts";
 import { readPagination } from "../../lib/pagination.ts";
 import { isDuplicateKey } from "../../lib/transaction.ts";
 import { pathId } from "../../lib/request.ts";
-import { archiveSources } from "../archives/sources.ts";
-import { assertCurrentActor, requireAdmin } from "../auth/session.ts";
-import { accessTransaction, actorRef, audit, getAuthStore } from "../auth/store.ts";
+import { archiveMinistries } from "../archives/sources.ts";
+import { adminTransaction, requireAdmin } from "../auth/session.ts";
 import { groupStats, publicGroup, type GroupStats } from "./public.ts";
 import { getKnowledgeStore, type KnowledgeGroup, type KnowledgeStore } from "./store.ts";
 import { parseCreate, parseUpdate, type GroupFields } from "./validation.ts";
@@ -37,7 +36,7 @@ async function assertAvailable(store: KnowledgeStore, fields: Partial<GroupField
   }
 }
 
-// accessTransaction maps raw duplicate keys to an account error, so a unique
+// The access transaction maps raw duplicate keys to an account error, so a unique
 // index violation is translated here, inside the transaction callback.
 async function write(operation: () => Promise<unknown>): Promise<void> {
   try {
@@ -51,7 +50,7 @@ async function write(operation: () => Promise<unknown>): Promise<void> {
 }
 
 function registeredMinistries(): string[] {
-  try { return [...new Set(archiveSources().map(source => source.ministryId))]; } catch { return []; }
+  try { return archiveMinistries().map(ministry => ministry.ministryId); } catch { return []; }
 }
 
 export const knowledgeAdminList = defineHandler("knowledge.adminList", async (request) => {
@@ -74,17 +73,13 @@ export const knowledgeAdminList = defineHandler("knowledge.adminList", async (re
 export const knowledgeCreate = defineHandler("knowledge.create", async (request) => {
   const context = await requireAdmin(request, "ADMIN", true);
   const fields = parseCreate(await readJsonObject(request));
-  const auth = await getAuthStore();
   const store = await getKnowledgeStore();
-  const group = await accessTransaction(auth, async (session) => {
-    const actor = await assertCurrentActor(auth, context, session, false);
+  const group = await adminTransaction(context, async ({ session, actor, audit }) => {
     await assertAvailable(store, fields, session);
     const now = new Date();
     const record: KnowledgeGroup = { _id: randomUUID(), ...fields, revision: 1, createdBy: actor._id, updatedBy: actor._id, createdAt: now, updatedAt: now };
     await write(() => store.groups.insertOne(record, { session }));
-    await audit(auth, session, "knowledge.created", actor._id, record._id, {
-      actor: actorRef(actor), after: auditState(record),
-    });
+    await audit("knowledge.created", record._id, { after: auditState(record) });
     return record;
   });
   return adminGroup(group, (await groupStats([group.ministryId])).get(group.ministryId));
@@ -95,10 +90,8 @@ export const knowledgeUpdate = defineHandler("knowledge.update", async (request)
   const context = await requireAdmin(request, "ADMIN", true);
   const { revision, changes } = parseUpdate(await readJsonObject(request));
   const id = pathId(request) ?? "";
-  const auth = await getAuthStore();
   const store = await getKnowledgeStore();
-  const group = await accessTransaction(auth, async (session) => {
-    const actor = await assertCurrentActor(auth, context, session, false);
+  const group = await adminTransaction(context, async ({ session, actor, audit }) => {
     const before = await store.groups.findOne({ _id: id }, { session });
     if (!before) throw notFound();
     if (before.revision !== revision) {
@@ -107,9 +100,7 @@ export const knowledgeUpdate = defineHandler("knowledge.update", async (request)
     await assertAvailable(store, changes, session, id);
     const after: KnowledgeGroup = { ...before, ...changes, revision: before.revision + 1, updatedBy: actor._id, updatedAt: new Date() };
     await write(() => store.groups.replaceOne({ _id: id }, after, { session }));
-    await audit(auth, session, "knowledge.updated", actor._id, id, {
-      actor: actorRef(actor), before: auditState(before), after: auditState(after),
-    });
+    await audit("knowledge.updated", id, { before: auditState(before), after: auditState(after) });
     return after;
   });
   return adminGroup(group, (await groupStats([group.ministryId])).get(group.ministryId));
@@ -120,16 +111,12 @@ export const knowledgeUpdate = defineHandler("knowledge.update", async (request)
 export const knowledgeDelete = defineHandler("knowledge.delete", async (request) => {
   const context = await requireAdmin(request, "ADMIN", true);
   const id = pathId(request) ?? "";
-  const auth = await getAuthStore();
   const store = await getKnowledgeStore();
-  return accessTransaction(auth, async (session) => {
-    const actor = await assertCurrentActor(auth, context, session, false);
+  return adminTransaction(context, async ({ session, audit }) => {
     const before = await store.groups.findOne({ _id: id }, { session });
     if (!before) throw notFound();
     await store.groups.deleteOne({ _id: id }, { session });
-    await audit(auth, session, "knowledge.deleted", actor._id, id, {
-      actor: actorRef(actor), before: auditState(before),
-    });
+    await audit("knowledge.deleted", id, { before: auditState(before) });
     return { id, deleted: true };
   });
 });

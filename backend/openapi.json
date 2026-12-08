@@ -4713,6 +4713,7 @@
                 "metadata": {
                   "schemaVersion": 1,
                   "driveFileId": "http-pdf",
+                  "ministryId": "http-ministry",
                   "title": "HTTP archive fixture",
                   "description": "Temporary test document",
                   "category": "Reports",
@@ -4872,12 +4873,12 @@
               },
               "example": {
                 "protocolVersion": 1,
-                "formId": "1FAIpQLSexampleFormId",
-                "submissions": [
+                "folderId": "1FAIpQLSexampleFormId",
+                "articles": [
                   {
-                    "responseId": "2_ABaOnudExampleResponse",
-                    "submittedAt": "2026-11-16T03:00:00.000Z",
-                    "submitterEmail": "contributor@example.com",
+                    "articleId": "2_ABaOnudExampleResponse",
+                    "sourceUpdatedAt": "2026-11-16T03:00:00.000Z",
+                    "editorEmail": "contributor@example.com",
                     "article": {
                       "schemaVersion": 1,
                       "title": "Ministry work programme",
@@ -5189,7 +5190,7 @@
             "description": "Events only."
           },
           {
-            "name": "responseId",
+            "name": "articleId",
             "in": "query",
             "required": false,
             "schema": {
@@ -5570,6 +5571,11 @@
                 "type": "string",
                 "pattern": "^[A-Za-z0-9_-]{1,200}$"
               },
+              "ministryId": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{1,200}$",
+                "description": "Registered in archive.ministries; mapped by the connector from the LIST KNOWLEDGE Kementerian column."
+              },
               "title": {
                 "type": "string",
                 "minLength": 1,
@@ -5603,6 +5609,7 @@
             "required": [
               "schemaVersion",
               "driveFileId",
+              "ministryId",
               "title"
             ],
             "additionalProperties": false
@@ -5698,7 +5705,7 @@
             }
           }
         ],
-        "description": "Stream and folder must match ARCHIVE_SOURCE_CONFIG. Metadata driveFileId equals PDF driveFileId. Sequences are decimal strings; sourceCheckedAt is diagnostic, not ordering authority. SYNC_ERROR never proves source absence."
+        "description": "Stream and folder must match archive.sources; metadata.ministryId must be in archive.ministries. Metadata driveFileId equals PDF driveFileId. Sequences are decimal strings; sourceCheckedAt is diagnostic, not ordering authority. SYNC_ERROR never proves source absence."
       },
       "EventItem": {
         "type": "object",
@@ -5864,6 +5871,38 @@
               }
             ]
           },
+          "images": {
+            "type": "array",
+            "maxItems": 3,
+            "description": "SOP ARTIKEL: up to ARTICLE_IMAGE_MAX_COUNT (3) .webp files of up to ARTICLE_IMAGE_MAX_BYTES (500 KB) from the article folder. The body references them as ![caption](image:<driveFileId>).",
+            "items": {
+              "type": "object",
+              "properties": {
+                "driveFileId": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]{1,200}$"
+                },
+                "name": {
+                  "type": "string",
+                  "pattern": ".webp$",
+                  "maxLength": 300
+                },
+                "mimeType": {
+                  "const": "image/webp"
+                },
+                "size": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "required": [
+                "driveFileId",
+                "name",
+                "size"
+              ],
+              "additionalProperties": false
+            }
+          },
           "body": {
             "type": "string",
             "minLength": 1,
@@ -5880,16 +5919,17 @@
       "ArticleSubmission": {
         "type": "object",
         "properties": {
-          "responseId": {
+          "articleId": {
             "type": "string",
-            "pattern": "^[A-Za-z0-9_-]{1,512}$"
+            "pattern": "^[A-Za-z0-9_-]{1,512}$",
+            "description": "Drive ID of the article folder."
           },
-          "submittedAt": {
+          "sourceUpdatedAt": {
             "type": "string",
             "format": "date-time",
-            "description": "ISO 8601 with Z or an offset."
+            "description": "Newest modifiedTime of the folder, its Docs file and images; orders updates."
           },
-          "submitterEmail": {
+          "editorEmail": {
             "type": [
               "string",
               "null"
@@ -5901,8 +5941,8 @@
           }
         },
         "required": [
-          "responseId",
-          "submittedAt",
+          "articleId",
+          "sourceUpdatedAt",
           "article"
         ],
         "additionalProperties": false
@@ -5913,11 +5953,11 @@
           "protocolVersion": {
             "const": 1
           },
-          "formId": {
+          "folderId": {
             "type": "string",
-            "description": "Must equal ARTICLE_FORM_ID."
+            "description": "Drive folder holding the article folders (SOP ARTIKEL); must equal ARTICLE_FOLDER_ID."
           },
-          "submissions": {
+          "articles": {
             "type": "array",
             "minItems": 1,
             "items": {
@@ -5928,8 +5968,8 @@
         },
         "required": [
           "protocolVersion",
-          "formId",
-          "submissions"
+          "folderId",
+          "articles"
         ],
         "additionalProperties": false,
         "description": "Submissions are stored unpublished; source updates never change the published copy."
@@ -5956,7 +5996,7 @@
                     "null"
                   ]
                 },
-                "responseId": {
+                "articleId": {
                   "type": [
                     "string",
                     "null"
@@ -6094,6 +6134,26 @@
               }
             ]
           },
+          "images": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "driveFileId": {
+                  "type": "string"
+                },
+                "url": {
+                  "type": "string",
+                  "description": "Drive thumbnail URL."
+                }
+              },
+              "required": [
+                "driveFileId",
+                "url"
+              ],
+              "additionalProperties": false
+            }
+          },
           "publishedAt": {
             "type": "string",
             "format": "date-time",
@@ -6117,6 +6177,7 @@
           "ministry",
           "authors",
           "coverImage",
+          "images",
           "publishedAt",
           "updatedAt"
         ],

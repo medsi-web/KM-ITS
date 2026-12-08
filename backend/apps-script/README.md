@@ -6,9 +6,9 @@ forward.
 
 | Connector | Source | Backend endpoint | Schedule | Spec |
 |---|---|---|---|---|
-| `syncArchive` | Ministry Drive folders (Markdown metadata + PDF) | `POST /api/internal/sync/archives` | every 5 minutes | [docs/archive.md](../../docs/archive.md) |
+| `syncArchive` | KUMPULAN KNOWLEDGE folder (PDF) + LIST KNOWLEDGE sheet (metadata) | `POST /api/internal/sync/archives` | every 5 minutes | [docs/archive.md](../../docs/archive.md) |
 | `syncTimeline` | The shared Google Calendar | `POST /api/internal/sync/events` | every 15 minutes and on calendar change | [docs/timeline.md](../../docs/timeline.md) |
-| `syncArticles` | The article Google Form | `POST /api/internal/sync/articles` | on form submit and every hour | [docs/articles.md](../../docs/articles.md) |
+| `syncArticles` | Article folders in SOP ARTIKEL (one Google Docs + up to 3 `.webp` each) | `POST /api/internal/sync/articles` | every 15 minutes | [docs/articles.md](../../docs/articles.md) |
 
 Files: `src/Config.js` (settings, HTTP, state), `src/Archive.js`, `src/Timeline.js`,
 `src/Articles.js`, `src/Main.js` (functions you run), `appsscript.json` (scopes and
@@ -27,9 +27,9 @@ separate from this project.
 
 Use one account for the automation and keep it for the whole cabinet. It needs:
 
-- **Viewer** on every registered ministry folder,
+- **Viewer** on the KUMPULAN KNOWLEDGE folder and the LIST KNOWLEDGE sheet,
 - read access to the shared calendar,
-- **Editor** on the article form (FormApp cannot read responses otherwise).
+- **Viewer** on the SOP ARTIKEL folder (the article folders inside it).
 
 Triggers run as the account that installs them. After a handover, the new
 account must run `installTriggers()` again.
@@ -62,10 +62,10 @@ account must run `installTriggers()` again.
    |---|---|
    | `KMITS_BACKEND_URL` | `https://<backend origin>`, no trailing path |
    | `KMITS_INGESTION_SECRET` | The plaintext secret from step 1 |
-   | `KMITS_ARCHIVE_STREAMS` | `[{"streamId":"...","folderId":"..."}]`, the same pairs as `archive.sources` in `kmits.config.json` |
+   | `KMITS_ARCHIVE_STREAMS` | `[{"streamId":"knowledge","folderId":"<KUMPULAN KNOWLEDGE>","sheetId":"<LIST KNOWLEDGE>"}]`; streamId and folderId the same as `archive.sources` |
+   | `KMITS_MINISTRIES` | The same array as `archive.ministries`, e.g. `[{"ministryId":"ristek","name":"Riset dan Teknologi"}]` |
    | `KMITS_CALENDAR_ID` | Same as `timeline.calendarId` |
-   | `KMITS_FORM_ID` | Same as `articles.formId`: the ID in the form's edit URL `docs.google.com/forms/d/<ID>/edit` |
-   | `KMITS_FORM_FIELDS` | Optional, see [Form questions](#form-questions) |
+   | `KMITS_ARTICLES_FOLDER_ID` | Same as `articles.folderId`: the SOP ARTIKEL folder that holds one subfolder per article |
    | `KMITS_TIMELINE_LOOKBACK_DAYS` | Optional, default 365: how far back the first Calendar sync reads |
    | `KMITS_TIMELINE_BATCH_SIZE`, `KMITS_ARTICLES_BATCH_SIZE` | Optional, defaults 50 and 20; keep them at or below the backend's `syncMaxItems` |
    | `KMITS_TIMELINE_DESCRIPTION_MAX` | Optional, default 8000; keep it equal to `timeline.descriptionMaxChars` |
@@ -78,23 +78,27 @@ account must run `installTriggers()` again.
 
 ## How each connector behaves
 
-**Archive.** Each run lists every registered folder. A `.md` file is one document;
-its frontmatter names the PDF in the same folder by `driveFileId`. The connector
-validates the frontmatter with the backend rules and sends one observation per
-metadata file whose state changed:
+**Knowledge (Archive).** Each run reads the LIST KNOWLEDGE sheet (first tab; the
+header row is the one with a `Nama File` cell; the `contoh` row is skipped) and lists
+the KUMPULAN KNOWLEDGE folder. Columns: `Nama File`, `Penulis` (comma separated),
+`Kementrian`, `Kategori`, and optional `Judul`, `Deskripsi`, `Tahun`, `ID File`. A row
+matches a PDF by `ID File` (an ID or a Drive link) when filled, otherwise by file name
+(case-insensitive, `.pdf` optional). `Kementrian` is matched to `KMITS_MINISTRIES` by
+name or ID. The PDF's Drive ID is the document identity.
 
 | What it finds | Observation | Website |
 |---|---|---|
-| Valid metadata and the PDF in the folder | `VALID` (with checksum and public-sharing flag) | shown if the PDF is shared publicly |
-| Frontmatter missing, malformed or breaking a rule | `INVALID` with the reason | hidden |
-| The PDF is not in the folder, or cannot be read | `UNAVAILABLE` | hidden |
-| A metadata file that was there before is gone | `MISSING` | hidden |
-| The folder listing itself fails | `SYNC_ERROR` (changes nothing, logged in admin sync logs) | unchanged |
+| A row with author and known ministry, matched to one PDF | `VALID` (with checksum and public-sharing flag) | shown if the PDF is shared publicly |
+| Empty author, unknown ministry, a name matching several PDFs, or two rows for one PDF | `INVALID` with the reason (Indonesian) | hidden |
+| The PDF cannot be read to compute its checksum | `UNAVAILABLE` | hidden |
+| A PDF that was published before has no row any more, or was deleted | `MISSING` | hidden |
+| A row whose file is not in the folder | nothing sent; logged in the execution log | — |
+| The folder or sheet cannot be read | `SYNC_ERROR` (changes nothing, logged in admin sync logs) | unchanged |
 
-Unchanged files send nothing; each file is fully re-checked at least every 6 hours.
-A replaced PDF must be a new Drive file: upload it, then change `driveFileId` in the
-same `.md` file. Sequences are microsecond timestamps, so they keep increasing even
-if the stored state is lost.
+Unchanged rows send nothing; each document is fully re-checked at least every 6 hours.
+Replacing a PDF means uploading a new file and pointing the row to it: the old PDF
+becomes MISSING and the new one is a new document. Sequences are microsecond
+timestamps, so they keep increasing even if the stored state is lost.
 
 **Timeline.** Uses Calendar incremental sync with recurring events expanded. Deleted
 events are sent as cancelled. All-day events start at midnight in the calendar's
@@ -102,38 +106,28 @@ time zone. Write the organizer as a title prefix, `[Kementerian Sosial] Bakti So
 or set the shared extended property `kmitsOrganization`. If a batch fails, the sync
 token is not advanced and the same changes are sent again.
 
-**Articles.** Sends responses submitted since the last successful run (with a
-10-minute overlap). Edited responses keep their response ID. If a batch fails, the
-watermark is not advanced.
-
-## Form questions
-
-Questions are matched by title, ignoring case and surrounding spaces:
-
-| Field | Default question titles |
-|---|---|
-| `title` (required) | Judul, Judul Artikel, Title |
-| `body` (required, Markdown) | Isi Artikel, Isi, Body |
-| `summary` | Ringkasan, Summary |
-| `category` | Kategori, Category |
-| `ministry` | Kementerian, Ministry |
-| `authors` | Penulis, Nama Penulis, Authors (comma or line separated) |
-| `coverImage` | Gambar Sampul, Foto Sampul, Cover Image (a file-upload question) |
-| `coverAlt` | Keterangan Gambar, Deskripsi Gambar, Cover Alt |
-
-To use other titles set `KMITS_FORM_FIELDS`, for example
-`{"title": "Judul Tulisan", "body": ["Isi", "Konten"]}`. Collect respondent emails in
-the form settings if admins should see `submitterEmail`.
+**Articles.** Every subfolder of `KMITS_ARTICLES_FOLDER_ID` is one article (SOP ARTIKEL):
+the folder name is the title, and it holds exactly one Google Docs file and up to 3
+`.webp` images. Each run lists the folders and skips those whose files did not change.
+For a changed folder the Docs file is exported to Markdown (Drive `files.export`),
+the header lines before `---` (Penulis, Kementerian, Kategori, Ringkasan; optional
+Judul, Sampul) are split from the body, and markers `[gambar: file.webp]` or
+`[gambar: file.webp | caption]` become `![caption](image:<driveFileId>)`. The body is
+otherwise sent as Markdown, unparsed. Folders that break the SOP (no or several Docs
+files, no `---`, no Penulis or Kementerian, a marker for a missing image) are skipped
+and logged in Executions; the backend refuses images over 500 KB or more than 3 and
+reports them in the admin sync logs. If a batch fails, the folders are sent again
+next run. Article format for writers: `docs/panduan-artikel.md`.
 
 ## Maintenance
 
 | Function | Use |
 |---|---|
-| `checkSetup` | Re-check access after changing folders, the calendar, the form or the account |
+| `checkSetup` | Re-check access after changing folders, the sheet, the calendar or the account |
 | `installTriggers` / `removeTriggers` | (Re)create or delete the schedules |
 | `resyncArchive` | Send every Archive document again on the next run (sequences are kept) |
 | `resyncTimeline` | Full Calendar listing on the next run |
-| `resyncArticles` | Send every form response again on the next run |
+| `resyncArticles` | Export and send every article folder again on the next run |
 
 Run history is under Executions in the editor. The backend's admin sync logs
 (`GET /api/admin/sync-logs?source=archives|events|articles`) show what arrived.

@@ -10,7 +10,7 @@ and therefore which documents exist, is still decided only by `archive.sources` 
 
 | Field | Rule |
 |---|---|
-| `ministryId` | Required. A `ministryId` registered in `archive.sources`. One group per ministry; a ministry with several folders still has one group. |
+| `ministryId` | Required. A `ministryId` registered in `archive.ministries`. One group per ministry. |
 | `slug` | Lowercase letters, digits and single hyphens, up to 80. Defaults to a slug of the name on create (`Kastrat & Kebijakan` → `kastrat-kebijakan`). Unique. It does not change when the name changes. |
 | `name` | Required, 1–120 characters. Card title. |
 | `title` | Optional, up to 200. Heading on the group page when it differs from the name. |

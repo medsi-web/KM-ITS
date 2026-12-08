@@ -58,7 +58,7 @@ export function probeCollection(endpoints) {
 const ENVIRONMENT_DEFAULTS = {
   baseUrl: "http://localhost:3000", recordId: "00000000-0000-4000-8000-000000000001",
   readyExpectedStatus: "503", loginExpectedStatus: "401", integrationProbeStatus: "401",
-  username: "", password: "", newPassword: "", ingestionSecret: "", calendarId: "", formId: "", sessionCookie: "", csrfToken: "",
+  username: "", password: "", newPassword: "", ingestionSecret: "", calendarId: "", articleFolderId: "", sessionCookie: "", csrfToken: "",
 };
 
 export const environment = {

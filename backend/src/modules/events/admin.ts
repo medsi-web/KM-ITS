@@ -1,8 +1,7 @@
 import { ApiError, defineHandler, readJsonObject } from "../../lib/http.ts";
 import { filterValue, findPage, readPagination } from "../../lib/pagination.ts";
 import { pathId } from "../../lib/request.ts";
-import { assertCurrentActor, requireAdmin } from "../auth/session.ts";
-import { accessTransaction, actorRef, audit, getAuthStore } from "../auth/store.ts";
+import { adminTransaction, requireAdmin } from "../auth/session.ts";
 import { timelineSettings } from "./config.ts";
 import { isEventVisible, timeStatus, type EventRecord, type EventSyncLog } from "./models.ts";
 import { getEventStore } from "./store.ts";
@@ -59,10 +58,8 @@ export const eventsUpdate = defineHandler("events.update", async (request) => {
   }
   const hidden = body.hidden;
   const id = pathId(request) ?? "";
-  const auth = await getAuthStore();
   const store = await getEventStore();
-  return accessTransaction(auth, async (transaction) => {
-    const actor = await assertCurrentActor(auth, context, transaction, false);
+  return adminTransaction(context, async ({ session: transaction, audit }) => {
     const before = await store.events.findOne({ _id: id }, { session: transaction });
     if (!before) throw notFound();
     const changed = before.manualHidden !== hidden;
@@ -71,9 +68,7 @@ export const eventsUpdate = defineHandler("events.update", async (request) => {
       await store.events.updateOne({ _id: id }, { $set: { manualHidden: hidden, updatedAt: after.updatedAt }, $inc: { generation: 1 } }, { session: transaction });
     }
     const state = (record: EventRecord) => ({ manualHidden: record.manualHidden, status: record.status, effectiveVisibility: isEventVisible(record), generation: record.generation });
-    await audit(auth, transaction, hidden ? "event.hidden" : "event.unhidden", actor._id, id, {
-      actor: actorRef(actor), changed, before: state(before), after: state(after),
-    });
+    await audit(hidden ? "event.hidden" : "event.unhidden", id, { changed, before: state(before), after: state(after) });
     return adminEvent(after);
   });
 });

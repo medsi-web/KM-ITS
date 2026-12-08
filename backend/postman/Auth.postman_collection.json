@@ -705,7 +705,7 @@
         ],
         "body": {
           "mode": "raw",
-          "raw": "{\"protocolVersion\":1,\"streamId\":\"http-test-stream\",\"deliveryId\":\"http-delivery-1\",\"scanSequence\":\"1\",\"metadataFileId\":\"http-metadata\",\"metadataDriveVersion\":\"1\",\"observation\":\"VALID\",\"sourceCheckedAt\":\"2026-01-01T00:00:00.000Z\",\"folderId\":\"http-folder\",\"metadata\":{\"schemaVersion\":1,\"driveFileId\":\"http-pdf\",\"title\":\"HTTP archive fixture\",\"description\":\"Temporary test document\",\"category\":\"Reports\",\"year\":2026,\"authors\":[\"Test ministry\"]},\"pdf\":{\"driveFileId\":\"http-pdf\",\"folderId\":\"http-folder\",\"mimeType\":\"application/pdf\",\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"publicReadable\":true,\"size\":100}}",
+          "raw": "{\"protocolVersion\":1,\"streamId\":\"http-test-stream\",\"deliveryId\":\"http-delivery-1\",\"scanSequence\":\"1\",\"metadataFileId\":\"http-metadata\",\"metadataDriveVersion\":\"1\",\"observation\":\"VALID\",\"sourceCheckedAt\":\"2026-01-01T00:00:00.000Z\",\"folderId\":\"http-folder\",\"metadata\":{\"schemaVersion\":1,\"driveFileId\":\"http-pdf\",\"ministryId\":\"http-ministry\",\"title\":\"HTTP archive fixture\",\"description\":\"Temporary test document\",\"category\":\"Reports\",\"year\":2026,\"authors\":[\"Test ministry\"]},\"pdf\":{\"driveFileId\":\"http-pdf\",\"folderId\":\"http-folder\",\"mimeType\":\"application/pdf\",\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"publicReadable\":true,\"size\":100}}",
           "options": {
             "raw": {
               "language": "json"
@@ -751,7 +751,7 @@
         ],
         "body": {
           "mode": "raw",
-          "raw": "{\"protocolVersion\":1,\"streamId\":\"http-test-stream\",\"deliveryId\":\"http-delivery-1\",\"scanSequence\":\"1\",\"metadataFileId\":\"http-metadata\",\"metadataDriveVersion\":\"1\",\"observation\":\"VALID\",\"sourceCheckedAt\":\"2026-01-01T00:00:00.000Z\",\"folderId\":\"http-folder\",\"metadata\":{\"schemaVersion\":1,\"driveFileId\":\"http-pdf\",\"title\":\"HTTP archive fixture\",\"description\":\"Temporary test document\",\"category\":\"Reports\",\"year\":2026,\"authors\":[\"Test ministry\"]},\"pdf\":{\"driveFileId\":\"http-pdf\",\"folderId\":\"http-folder\",\"mimeType\":\"application/pdf\",\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"publicReadable\":true,\"size\":100}}",
+          "raw": "{\"protocolVersion\":1,\"streamId\":\"http-test-stream\",\"deliveryId\":\"http-delivery-1\",\"scanSequence\":\"1\",\"metadataFileId\":\"http-metadata\",\"metadataDriveVersion\":\"1\",\"observation\":\"VALID\",\"sourceCheckedAt\":\"2026-01-01T00:00:00.000Z\",\"folderId\":\"http-folder\",\"metadata\":{\"schemaVersion\":1,\"driveFileId\":\"http-pdf\",\"ministryId\":\"http-ministry\",\"title\":\"HTTP archive fixture\",\"description\":\"Temporary test document\",\"category\":\"Reports\",\"year\":2026,\"authors\":[\"Test ministry\"]},\"pdf\":{\"driveFileId\":\"http-pdf\",\"folderId\":\"http-folder\",\"mimeType\":\"application/pdf\",\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"publicReadable\":true,\"size\":100}}",
           "options": {
             "raw": {
               "language": "json"

@@ -2,7 +2,7 @@
   "info": {
     "name": "KM ITS - Articles Workflow",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
-    "description": "Local temporary database only. Requires a ready super-admin, the ingestion secret and formId equal to ARTICLE_FORM_ID. Exercises unpublished ingestion, revision-checked publish, draft editing, source updates and unpublish. Use a fresh database for each run."
+    "description": "Local temporary database only. Requires a ready super-admin, the ingestion secret and articleFolderId equal to ARTICLE_FOLDER_ID. Exercises unpublished ingestion, revision-checked publish, draft editing, source updates and unpublish. Use a fresh database for each run."
   },
   "event": [
     {
@@ -93,7 +93,7 @@
         ],
         "body": {
           "mode": "raw",
-          "raw": "{\"protocolVersion\":1,\"formId\":\"{{formId}}\",\"submissions\":[{\"responseId\":\"http-response\",\"submittedAt\":\"2026-01-01T00:00:00.000Z\",\"submitterEmail\":\"contributor@example.com\",\"article\":{\"schemaVersion\":1,\"title\":\"First title\",\"summary\":\"Fixture summary\",\"category\":\"News\",\"ministry\":\"Test ministry\",\"authors\":[\"Contributor\"],\"coverImage\":{\"driveFileId\":\"cover-image-id\",\"alt\":\"Cover\"},\"body\":\"## Fixture\\n\\nArticle body.\"}}]}",
+          "raw": "{\"protocolVersion\":1,\"folderId\":\"{{articleFolderId}}\",\"articles\":[{\"articleId\":\"http-response\",\"sourceUpdatedAt\":\"2026-01-01T00:00:00.000Z\",\"editorEmail\":\"contributor@example.com\",\"article\":{\"schemaVersion\":1,\"title\":\"First title\",\"summary\":\"Fixture summary\",\"category\":\"News\",\"ministry\":\"Test ministry\",\"authors\":[\"Contributor\"],\"coverImage\":{\"driveFileId\":\"cover-image-id\",\"alt\":\"Cover\"},\"body\":\"## Fixture\\n\\nArticle body.\"}}]}",
           "options": {
             "raw": {
               "language": "json"
@@ -139,7 +139,7 @@
         ],
         "body": {
           "mode": "raw",
-          "raw": "{\"protocolVersion\":1,\"formId\":\"{{formId}}\",\"submissions\":[{\"responseId\":\"http-response\",\"submittedAt\":\"2026-01-01T00:00:00.000Z\",\"submitterEmail\":\"contributor@example.com\",\"article\":{\"schemaVersion\":1,\"title\":\"First title\",\"summary\":\"Fixture summary\",\"category\":\"News\",\"ministry\":\"Test ministry\",\"authors\":[\"Contributor\"],\"coverImage\":{\"driveFileId\":\"cover-image-id\",\"alt\":\"Cover\"},\"body\":\"## Fixture\\n\\nArticle body.\"}}]}",
+          "raw": "{\"protocolVersion\":1,\"folderId\":\"{{articleFolderId}}\",\"articles\":[{\"articleId\":\"http-response\",\"sourceUpdatedAt\":\"2026-01-01T00:00:00.000Z\",\"editorEmail\":\"contributor@example.com\",\"article\":{\"schemaVersion\":1,\"title\":\"First title\",\"summary\":\"Fixture summary\",\"category\":\"News\",\"ministry\":\"Test ministry\",\"authors\":[\"Contributor\"],\"coverImage\":{\"driveFileId\":\"cover-image-id\",\"alt\":\"Cover\"},\"body\":\"## Fixture\\n\\nArticle body.\"}}]}",
           "options": {
             "raw": {
               "language": "json"
@@ -161,7 +161,7 @@
       ]
     },
     {
-      "name": "Unregistered form is rejected",
+      "name": "Unregistered folder is rejected",
       "protocolProfileBehavior": {
         "followRedirects": false,
         "disableCookies": true
@@ -185,7 +185,7 @@
         ],
         "body": {
           "mode": "raw",
-          "raw": "{\"protocolVersion\":1,\"formId\":\"other-form\",\"submissions\":[{\"responseId\":\"http-response\",\"submittedAt\":\"2026-01-01T00:00:00.000Z\",\"submitterEmail\":\"contributor@example.com\",\"article\":{\"schemaVersion\":1,\"title\":\"x\",\"summary\":\"Fixture summary\",\"category\":\"News\",\"ministry\":\"Test ministry\",\"authors\":[\"Contributor\"],\"coverImage\":{\"driveFileId\":\"cover-image-id\",\"alt\":\"Cover\"},\"body\":\"## Fixture\\n\\nArticle body.\"}}]}",
+          "raw": "{\"protocolVersion\":1,\"folderId\":\"other-folder\",\"articles\":[{\"articleId\":\"http-response\",\"sourceUpdatedAt\":\"2026-01-01T00:00:00.000Z\",\"editorEmail\":\"contributor@example.com\",\"article\":{\"schemaVersion\":1,\"title\":\"x\",\"summary\":\"Fixture summary\",\"category\":\"News\",\"ministry\":\"Test ministry\",\"authors\":[\"Contributor\"],\"coverImage\":{\"driveFileId\":\"cover-image-id\",\"alt\":\"Cover\"},\"body\":\"## Fixture\\n\\nArticle body.\"}}]}",
           "options": {
             "raw": {
               "language": "json"
@@ -283,7 +283,7 @@
             "type": "text/javascript",
             "exec": [
               "pm.test(\"Expected status\", () => pm.response.to.have.status(200));",
-              "pm.test(\"Draft equals source\", () => { const d = pm.response.json().data; pm.expect(d.draft.content.title).to.eql(d.source.title); pm.expect(d.submitterEmail).to.eql(\"contributor@example.com\"); });"
+              "pm.test(\"Draft equals source\", () => { const d = pm.response.json().data; pm.expect(d.draft.content.title).to.eql(d.source.title); pm.expect(d.editorEmail).to.eql(\"contributor@example.com\"); });"
             ]
           }
         }
@@ -408,7 +408,7 @@
             "exec": [
               "pm.test(\"Expected status\", () => pm.response.to.have.status(200));",
               "pm.test(\"Total 1\", () => pm.expect(pm.response.json().data.total).to.eql(1));",
-              "pm.test(\"List omits body and email\", () => { const a = pm.response.json().data.items[0]; pm.expect(a).not.to.have.property(\"body\"); pm.expect(a).not.to.have.property(\"submitterEmail\"); });"
+              "pm.test(\"List omits body and email\", () => { const a = pm.response.json().data.items[0]; pm.expect(a).not.to.have.property(\"body\"); pm.expect(a).not.to.have.property(\"editorEmail\"); });"
             ]
           }
         }
@@ -464,7 +464,7 @@
         ],
         "body": {
           "mode": "raw",
-          "raw": "{\"protocolVersion\":1,\"formId\":\"{{formId}}\",\"submissions\":[{\"responseId\":\"http-response\",\"submittedAt\":\"2026-01-02T00:00:00.000Z\",\"submitterEmail\":\"contributor@example.com\",\"article\":{\"schemaVersion\":1,\"title\":\"Contributor update\",\"summary\":\"Fixture summary\",\"category\":\"News\",\"ministry\":\"Test ministry\",\"authors\":[\"Contributor\"],\"coverImage\":{\"driveFileId\":\"cover-image-id\",\"alt\":\"Cover\"},\"body\":\"## Fixture\\n\\nArticle body.\"}}]}",
+          "raw": "{\"protocolVersion\":1,\"folderId\":\"{{articleFolderId}}\",\"articles\":[{\"articleId\":\"http-response\",\"sourceUpdatedAt\":\"2026-01-02T00:00:00.000Z\",\"editorEmail\":\"contributor@example.com\",\"article\":{\"schemaVersion\":1,\"title\":\"Contributor update\",\"summary\":\"Fixture summary\",\"category\":\"News\",\"ministry\":\"Test ministry\",\"authors\":[\"Contributor\"],\"coverImage\":{\"driveFileId\":\"cover-image-id\",\"alt\":\"Cover\"},\"body\":\"## Fixture\\n\\nArticle body.\"}}]}",
           "options": {
             "raw": {
               "language": "json"
@@ -794,7 +794,7 @@
       },
       "request": {
         "method": "GET",
-        "url": "{{baseUrl}}/api/admin/sync-logs?source=articles&responseId=http-response",
+        "url": "{{baseUrl}}/api/admin/sync-logs?source=articles&articleId=http-response",
         "header": [
           {
             "key": "Cookie",

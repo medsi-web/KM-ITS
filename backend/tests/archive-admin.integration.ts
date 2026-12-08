@@ -35,7 +35,7 @@ before(async () => {
   }
   const record: ArchiveRecord = { _id: id, externalSubmissionId: "metadata", ministryId: "ministry", sourceFolderId: "folder", streamId: "stream",
     metadataDriveVersion: "1", scanSequence: "1", sourceState: "VALID", suppressionReason: null, manualHidden: false, generation: 1,
-    snapshot: { metadata: { schemaVersion: 1, driveFileId: "pdf", title: "Title", description: "Description", category: "Category", year: 2026, authors: [] },
+    snapshot: { metadata: { schemaVersion: 1, driveFileId: "pdf", ministryId: "ministry", title: "Title", description: "Description", category: "Category", year: 2026, authors: [] },
       pdf: { driveFileId: "pdf", mimeType: "application/pdf", sha256: "a".repeat(64), publicReadable: true }, fingerprint: "fingerprint" },
     lastSourceCheckedAt: now, lastReceivedAt: now, createdAt: now, updatedAt: now };
   await archiveCollections(db).archives.insertOne(record);

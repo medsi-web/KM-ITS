@@ -1,8 +1,7 @@
 import { ApiError, defineHandler } from "../../lib/http.ts";
 import { filterValue, findPage, readPagination } from "../../lib/pagination.ts";
 import { pathId } from "../../lib/request.ts";
-import { assertCurrentActor, requireAdmin } from "../auth/session.ts";
-import { accessTransaction, actorRef, audit, getAuthStore } from "../auth/store.ts";
+import { adminTransaction, requireAdmin } from "../auth/session.ts";
 import { isArchiveVisible } from "./models.ts";
 import type { ArchiveRecord, ArchiveSyncLog } from "./models.ts";
 import { getArchiveStore } from "./store.ts";
@@ -49,10 +48,8 @@ function visibilityHandler(hidden: boolean) {
   return defineHandler(hidden ? "archives.unpublish" : "archives.publish", async (request) => {
     const context = await requireAdmin(request, "ADMIN", true);
     const id = archiveId(request, hidden ? "unpublish" : "publish");
-    const auth = await getAuthStore();
     const store = await getArchiveStore();
-    return accessTransaction(auth, async (transaction) => {
-      const actor = await assertCurrentActor(auth, context, transaction, false);
+    return adminTransaction(context, async ({ session: transaction, audit }) => {
       const before = await store.archives.findOne({ _id: id }, { session: transaction });
       if (!before) throw notFound();
       const changed = before.manualHidden !== hidden;
@@ -64,10 +61,7 @@ function visibilityHandler(hidden: boolean) {
       }
       const state = (record: ArchiveRecord) => ({ manualHidden: record.manualHidden, sourceState: record.sourceState,
         suppressionReason: record.suppressionReason, effectiveVisibility: isArchiveVisible(record), generation: record.generation });
-      await audit(auth, transaction, hidden ? "archive.hidden" : "archive.unhidden", actor._id, id, {
-        actor: actorRef(actor), changed,
-        before: state(before), after: state(after),
-      });
+      await audit(hidden ? "archive.hidden" : "archive.unhidden", id, { changed, before: state(before), after: state(after) });
       return adminArchive(after);
     });
   });

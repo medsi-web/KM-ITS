@@ -5,10 +5,11 @@ import { sourceTransaction } from "../../lib/transaction.ts";
 import type { ArchiveRecord, ArchiveSyncLog, IngestionOutcome } from "./models.ts";
 import { getArchiveStore, type ArchiveStore } from "./store.ts";
 import { payloadHash, validateObservation, type ArchiveObservation } from "./validation.ts";
+import { SOURCE_ID } from "../../lib/fields.ts";
 
 function safeField(input: unknown, key: string): string {
   const value = input && typeof input === "object" ? (input as Record<string, unknown>)[key] : undefined;
-  return typeof value === "string" && /^[A-Za-z0-9_-]{1,200}$/.test(value) ? value : "unknown";
+  return typeof value === "string" && SOURCE_ID.test(value) ? value : "unknown";
 }
 
 function storeUnavailable(message = "Transactional archive storage is unavailable."): ApiError {
@@ -30,7 +31,7 @@ export async function logInvalidObservation(input: unknown, reason: string, rece
 // Rules that refuse an observation without touching the record, in order.
 // Null means the observation may be applied.
 function rejection(current: ArchiveRecord | null, value: ArchiveObservation): IngestionOutcome | null {
-  if (current && (current.streamId !== value.streamId || current.ministryId !== value.source.ministryId || current.sourceFolderId !== value.folderId)) {
+  if (current && (current.streamId !== value.streamId || current.sourceFolderId !== value.folderId)) {
     return "conflict"; // Cross-source identity takeover.
   }
   if (value.observation === "SYNC_ERROR") return "unchanged"; // Never proves absence.
@@ -53,7 +54,9 @@ function nextRecord(current: ArchiveRecord | null, value: ArchiveObservation, re
     (value.snapshot !== null && current.snapshot?.fingerprint !== value.snapshot.fingerprint);
   const record: ArchiveRecord = {
     _id: current?._id ?? randomUUID(), externalSubmissionId: value.metadataFileId,
-    ministryId: value.source.ministryId, sourceFolderId: value.folderId, streamId: value.streamId,
+    // The sheet row owns the ministry; an observation without metadata keeps it.
+    ministryId: value.snapshot?.metadata.ministryId ?? current?.ministryId ?? "",
+    sourceFolderId: value.folderId, streamId: value.streamId,
     metadataDriveVersion: value.metadataDriveVersion ?? current?.metadataDriveVersion ?? null,
     scanSequence: value.scanSequence, sourceState: state, suppressionReason,
     manualHidden: current?.manualHidden ?? false,

@@ -7,23 +7,26 @@ import { ApiError } from "./errors.ts";
 // environment only and have no key in the file, so they cannot be committed by
 // mistake. A non-empty environment variable overrides the file, which keeps
 // per-host differences such as APP_ORIGIN possible without editing the file.
-type Kind = "string" | "integer" | "sources";
+type Kind = "string" | "integer" | "list";
 const FILE_SETTINGS: Record<string, { path: [string, string]; kind: Kind }> = {
   APP_ORIGIN: { path: ["app", "origin"], kind: "string" },
   API_MAX_JSON_BYTES: { path: ["app", "maxJsonBytes"], kind: "integer" },
   MONGODB_DATABASE: { path: ["database", "name"], kind: "string" },
   BOOTSTRAP_SUPER_ADMIN_USERNAME: { path: ["auth", "bootstrapSuperAdminUsername"], kind: "string" },
-  ARCHIVE_SOURCE_CONFIG: { path: ["archive", "sources"], kind: "sources" },
+  ARCHIVE_SOURCE_CONFIG: { path: ["archive", "sources"], kind: "list" },
+  ARCHIVE_MINISTRIES: { path: ["archive", "ministries"], kind: "list" },
   DRIVE_SERVICE_ACCOUNT_EMAIL: { path: ["archive", "driveServiceAccountEmail"], kind: "string" },
   EVENT_CALENDAR_ID: { path: ["timeline", "calendarId"], kind: "string" },
   EVENT_SYNC_MAX_ITEMS: { path: ["timeline", "syncMaxItems"], kind: "integer" },
   EVENT_DESCRIPTION_MAX_CHARS: { path: ["timeline", "descriptionMaxChars"], kind: "integer" },
   EVENT_PAGE_DEFAULT_LIMIT: { path: ["timeline", "pageDefaultLimit"], kind: "integer" },
   EVENT_PAGE_MAX_LIMIT: { path: ["timeline", "pageMaxLimit"], kind: "integer" },
-  ARTICLE_FORM_ID: { path: ["articles", "formId"], kind: "string" },
+  ARTICLE_FOLDER_ID: { path: ["articles", "folderId"], kind: "string" },
   ARTICLE_SYNC_MAX_ITEMS: { path: ["articles", "syncMaxItems"], kind: "integer" },
   ARTICLE_SUMMARY_MAX_CHARS: { path: ["articles", "summaryMaxChars"], kind: "integer" },
   ARTICLE_BODY_MAX_CHARS: { path: ["articles", "bodyMaxChars"], kind: "integer" },
+  ARTICLE_IMAGE_MAX_COUNT: { path: ["articles", "imageMaxCount"], kind: "integer" },
+  ARTICLE_IMAGE_MAX_BYTES: { path: ["articles", "imageMaxBytes"], kind: "integer" },
   ARTICLE_PAGE_DEFAULT_LIMIT: { path: ["articles", "pageDefaultLimit"], kind: "integer" },
   ARTICLE_PAGE_MAX_LIMIT: { path: ["articles", "pageMaxLimit"], kind: "integer" },
 };
@@ -102,7 +105,7 @@ export function setting(name: string): string | undefined {
   const fromEnvironment = process.env[name];
   // An empty source list in an old .env file must not mask the file's sources.
   const blank = fromEnvironment === undefined || fromEnvironment.trim() === "" ||
-    (FILE_SETTINGS[name]?.kind === "sources" && fromEnvironment.trim() === "[]");
+    (FILE_SETTINGS[name]?.kind === "list" && fromEnvironment.trim() === "[]");
   if (!blank) return fromEnvironment;
   return Object.hasOwn(FILE_SETTINGS, name) ? fileSettings()[name] : undefined;
 }

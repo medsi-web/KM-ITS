@@ -1,7 +1,8 @@
 import { payloadHash } from "../../lib/canonical.ts";
 import { ApiError } from "../../lib/http.ts";
 import type { ArchiveSnapshot } from "./models.ts";
-import { archiveSources, type ArchiveSource } from "./sources.ts";
+import { archiveMinistries, archiveSources, type ArchiveSource } from "./sources.ts";
+import { CONTROL_CHARS, SOURCE_ID } from "../../lib/fields.ts";
 
 export { payloadHash };
 
@@ -14,7 +15,7 @@ export interface ArchiveObservation {
 
 const ENVELOPE_KEYS = ["protocolVersion", "streamId", "deliveryId", "scanSequence", "metadataFileId", "metadataDriveVersion",
   "observation", "sourceCheckedAt", "folderId", "diagnostics", "metadata", "pdf"];
-const METADATA_KEYS = ["schemaVersion", "driveFileId", "title", "description", "category", "year", "authors"];
+const METADATA_KEYS = ["schemaVersion", "driveFileId", "ministryId", "title", "description", "category", "year", "authors"];
 const PDF_KEYS = ["driveFileId", "mimeType", "sha256", "size", "name", "publicReadable", "folderId"];
 const KINDS: ObservationKind[] = ["VALID", "INVALID", "MISSING", "UNAVAILABLE", "SYNC_ERROR"];
 const CHECKED_AT = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,3})?Z$/;
@@ -31,13 +32,13 @@ function object(value: unknown, keys: string[]): Record<string, unknown> {
 
 // Trimmed text without control characters; `empty` allows blank values.
 function string(value: unknown, max: number, empty = false): string {
-  if (typeof value !== "string" || value.length > max || (!empty && !value.trim()) || /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(value)) invalid();
+  if (typeof value !== "string" || value.length > max || (!empty && !value.trim()) || CONTROL_CHARS.test(value)) invalid();
   return value.trim();
 }
 
 function id(value: unknown): string {
   const result = string(value, 200);
-  if (!/^[A-Za-z0-9_-]+$/.test(result)) invalid();
+  if (!SOURCE_ID.test(result)) invalid();
   return result;
 }
 
@@ -57,8 +58,11 @@ function normalizeMetadata(metadata: Record<string, unknown>, pdfId: string): Ar
   if (year !== null && (!Number.isInteger(year) || (year as number) < 1900 || (year as number) > 9999)) invalid();
   const authors = metadata.authors === undefined ? [] : metadata.authors;
   if (!Array.isArray(authors) || authors.length > 30) invalid();
+  // The ministry comes from the LIST KNOWLEDGE row and must be registered.
+  const ministryId = id(metadata.ministryId);
+  if (!archiveMinistries().some(ministry => ministry.ministryId === ministryId)) invalid();
   return {
-    schemaVersion: 1, driveFileId: pdfId,
+    schemaVersion: 1, driveFileId: pdfId, ministryId,
     title: string(metadata.title, 300),
     description: optionalText(metadata.description, 5000),
     category: optionalText(metadata.category, 100),

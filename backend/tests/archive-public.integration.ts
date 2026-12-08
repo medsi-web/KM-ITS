@@ -25,7 +25,7 @@ async function fixture(overrides: Partial<ArchiveRecord> = {}): Promise<ArchiveR
   const record: ArchiveRecord = {
     _id: randomUUID(), externalSubmissionId: randomUUID(), ministryId: "ministry", sourceFolderId: "folder", streamId: "stream",
     metadataDriveVersion: "1", scanSequence: "1", sourceState: "VALID", suppressionReason: null, manualHidden: false,
-    snapshot: { metadata: { schemaVersion: 1, driveFileId: "pdf-one", title: "Report", description: "", category: "", year: null, authors: [] }, pdf: { driveFileId: "pdf-one", mimeType: "application/pdf", sha256: "a".repeat(64), publicReadable: true }, fingerprint: "fingerprint-one" },
+    snapshot: { metadata: { schemaVersion: 1, driveFileId: "pdf-one", ministryId: "ministry", title: "Report", description: "", category: "", year: null, authors: [] }, pdf: { driveFileId: "pdf-one", mimeType: "application/pdf", sha256: "a".repeat(64), publicReadable: true }, fingerprint: "fingerprint-one" },
     generation: 1, lastSourceCheckedAt: now, lastReceivedAt: now, createdAt: now, updatedAt: now, ...overrides,
   };
   await archiveCollections(await getDatabase()).archives.insertOne(record);
@@ -57,7 +57,7 @@ test("public list/detail filter visibility and open verifies binding before no-s
 });
 test("public list filters by ministry, category and year, searches text and sorts", async () => {
   const snapshot = (title: string, extra: Partial<NonNullable<ArchiveRecord["snapshot"]>["metadata"]>) => ({
-    metadata: { schemaVersion: 1 as const, driveFileId: "pdf", title, description: "", category: "", year: null, authors: [], ...extra },
+    metadata: { schemaVersion: 1 as const, driveFileId: "pdf", ministryId: "ministry", title, description: "", category: "", year: null, authors: [], ...extra },
     pdf: { driveFileId: "pdf", mimeType: "application/pdf" as const, sha256: "a".repeat(64), publicReadable: true }, fingerprint: title,
   });
   const day = (n: number) => new Date(Date.UTC(2026, 0, n));

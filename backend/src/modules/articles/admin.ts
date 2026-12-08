@@ -1,11 +1,10 @@
-import type { ClientSession, Filter } from "mongodb";
+import type { Filter } from "mongodb";
 import { FieldError } from "../../lib/fields.ts";
 import { ApiError, defineHandler, readJsonObject } from "../../lib/http.ts";
 import { filterValue, findPage, readPagination, rejectUnknownQuery } from "../../lib/pagination.ts";
 import { pathId } from "../../lib/request.ts";
 import type { AdminAccount } from "../auth/models.ts";
-import { assertCurrentActor, requireAdmin, type AdminContext } from "../auth/session.ts";
-import { accessTransaction, actorRef, audit, getAuthStore } from "../auth/store.ts";
+import { adminTransaction, requireAdmin, type AdminContext } from "../auth/session.ts";
 import { articleSettings } from "./config.ts";
 import { hasUnpublishedChanges, type ArticleRecord, type ArticleSyncLog } from "./models.ts";
 import { getArticleStore } from "./store.ts";
@@ -20,13 +19,13 @@ function flags(record: ArticleRecord) {
 }
 
 function adminSummary(record: ArticleRecord) {
-  return { id: record._id, responseId: record.responseId, title: record.draft.content.title, ministry: record.draft.content.ministry,
-    ...flags(record), submittedAt: record.submittedAt, firstPublishedAt: record.firstPublishedAt, updatedAt: record.updatedAt };
+  return { id: record._id, articleId: record.articleId, title: record.draft.content.title, ministry: record.draft.content.ministry,
+    ...flags(record), sourceUpdatedAt: record.sourceUpdatedAt, firstPublishedAt: record.firstPublishedAt, updatedAt: record.updatedAt };
 }
 
 export function adminArticle(record: ArticleRecord) {
   return {
-    id: record._id, formId: record.formId, responseId: record.responseId, submittedAt: record.submittedAt, submitterEmail: record.submitterEmail,
+    id: record._id, folderId: record.folderId, articleId: record.articleId, sourceUpdatedAt: record.sourceUpdatedAt, editorEmail: record.editorEmail,
     source: record.source.content, draft: { content: record.draft.content, revision: record.draft.revision, editedBy: record.draft.editedBy, editedAt: record.draft.editedAt },
     published: record.published ? { content: record.published.content, publishedAt: record.published.publishedAt, publishedBy: record.published.publishedBy } : null,
     ...flags(record), firstPublishedAt: record.firstPublishedAt, lastReceivedAt: record.lastReceivedAt, createdAt: record.createdAt, updatedAt: record.updatedAt,
@@ -34,7 +33,7 @@ export function adminArticle(record: ArticleRecord) {
 }
 
 export function articleSyncLogView(log: ArticleSyncLog) {
-  return { id: log._id, formId: log.formId, responseId: log.responseId, submittedAt: log.submittedAt,
+  return { id: log._id, folderId: log.folderId, articleId: log.articleId, sourceUpdatedAt: log.sourceUpdatedAt,
     receivedAt: log.receivedAt, outcome: log.outcome, reason: log.reason ?? null };
 }
 
@@ -55,9 +54,9 @@ export const articlesAdminList = defineHandler("articles.adminList", async (requ
 export async function articleSyncLogPage(url: URL) {
   const settings = articleSettings();
   const page = readPagination(url, settings.pageDefaultLimit, settings.pageMaxLimit);
-  const responseId = filterValue(url, "responseId", 1024);
+  const articleId = filterValue(url, "articleId", 1024);
   const store = await getArticleStore();
-  return findPage(store.syncLogs, responseId ? { responseId } : {}, { receivedAt: -1, _id: -1 }, page, articleSyncLogView);
+  return findPage(store.syncLogs, articleId ? { articleId } : {}, { receivedAt: -1, _id: -1 }, page, articleSyncLogView);
 }
 
 export const articlesAdminDetail = defineHandler("articles.adminDetail", async (request) => {
@@ -65,7 +64,7 @@ export const articlesAdminDetail = defineHandler("articles.adminDetail", async (
   const store = await getArticleStore();
   const record = await store.articles.findOne({ _id: pathId(request) ?? "" });
   if (!record) throw notFound();
-  const lastSync = await store.syncLogs.findOne({ formId: record.formId, responseId: record.responseId }, { sort: { receivedAt: -1, _id: -1 } });
+  const lastSync = await store.syncLogs.findOne({ folderId: record.folderId, articleId: record.articleId }, { sort: { receivedAt: -1, _id: -1 } });
   return { ...adminArticle(record), lastSync: lastSync ? articleSyncLogView(lastSync) : null };
 });
 
@@ -79,10 +78,8 @@ function revisionOf(body: Record<string, unknown>): number {
 async function mutate(request: Request, context: AdminContext, action: string, expectedRevision: number | null,
   change: (record: ArticleRecord, actor: AdminAccount, now: Date) => ArticleRecord, segment?: string) {
   const id = pathId(request, segment) ?? "";
-  const auth = await getAuthStore();
   const store = await getArticleStore();
-  return accessTransaction(auth, async (transaction: ClientSession) => {
-    const actor = await assertCurrentActor(auth, context, transaction, false);
+  return adminTransaction(context, async ({ session: transaction, actor, audit }) => {
     const before = await store.articles.findOne({ _id: id }, { session: transaction });
     if (!before) throw notFound();
     if (expectedRevision !== null && expectedRevision !== before.draft.revision) {
@@ -92,7 +89,7 @@ async function mutate(request: Request, context: AdminContext, action: string, e
     const changed = after !== before;
     if (changed) await store.articles.replaceOne({ _id: id }, after, { session: transaction });
     const state = (record: ArticleRecord) => ({ ...flags(record), fingerprint: record.draft.fingerprint, publishedFingerprint: record.published?.fingerprint ?? null });
-    await audit(auth, transaction, action, actor._id, id, { actor: actorRef(actor), changed, before: state(before), after: state(after) });
+    await audit(action, id, { changed, before: state(before), after: state(after) });
     return adminArticle(after);
   });
 }

@@ -8,7 +8,10 @@ export class FieldError extends Error {
   }
 }
 
-const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/;
+/** Control characters other than tab, line feed and carriage return. */
+export const CONTROL_CHARS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/;
+/** A Drive file/folder ID or another registered source identifier. */
+export const SOURCE_ID = /^[A-Za-z0-9_-]{1,200}$/;
 const INSTANT = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,3})?(?:Z|[+-]\d\d:\d\d)$/;
 
 export function record(value: unknown, keys: readonly string[], field: string): Record<string, unknown> {
@@ -19,7 +22,7 @@ export function record(value: unknown, keys: readonly string[], field: string): 
 // Trimmed text. Optional fields pass `fallback`; required fields need 1+ characters.
 export function text(value: unknown, max: number, field: string, fallback?: string): string {
   if (value === undefined && fallback !== undefined) return fallback;
-  if (typeof value !== "string" || value.length > max || CONTROL.test(value)) throw new FieldError(field);
+  if (typeof value !== "string" || value.length > max || CONTROL_CHARS.test(value)) throw new FieldError(field);
   const result = value.trim();
   if (fallback === undefined && !result) throw new FieldError(field);
   return result;

@@ -4,9 +4,14 @@ GitHub issue #11 is the authority for this backend specification. Valid submissi
 
 ## Source and identity
 
-Each logical document is one mutable Markdown file with YAML frontmatter in a registered ministry Drive folder. Contributors upload replacement PDFs as new Drive files and update that same metadata file. Its Drive ID is the unique `externalSubmissionId`; repeated titles/authors are allowed. The scanner converts frontmatter into the JSON schema below. The backend does not fetch or parse raw Markdown during ingestion. Notes and document body are not accepted as publication fields.
+Knowledge documents follow the SOP in the Drive folder `Website`:
 
-Set `ARCHIVE_SOURCE_CONFIG` to a JSON array of `{streamId,ministryId,folderId}` registrations. Stream and folder IDs must be unique. Empty, malformed, or missing configuration fails closed. The server derives ministry ownership from this registry. Metadata must be observed in the envelope folder and the PDF must be observed in that same registered folder. Connector-reported membership is authenticated evidence, not independently fetched during ingestion.
+1. Contributors upload a PDF into the single folder **KUMPULAN KNOWLEDGE**.
+2. They add one row to the **LIST KNOWLEDGE** Google Sheet: `Nama File`, `Penulis`, `Kementrian`, and optional `Kategori`. Optional extra columns `Judul`, `Deskripsi`, `Tahun` and `ID File` are read when present.
+
+The connector matches each row to a PDF in the folder by `ID File` when filled, otherwise by file name (case-insensitive, with or without `.pdf`). The PDF's Drive ID is the document identity (`externalSubmissionId` and `metadataFileId`), so a replacement PDF is a new document and the old one becomes MISSING once its row no longer points to it. `metadataDriveVersion` is the PDF's Drive `version`. Title defaults to the file name without extension, with `_` and `-` read as spaces. A row whose ministry is unknown, whose author is empty, or whose name matches several PDFs is reported as INVALID for the matched PDF; a PDF without a row is not published.
+
+`archive.sources` (environment `ARCHIVE_SOURCE_CONFIG`) lists the scanned folders as `{streamId, folderId}`; normally one entry for KUMPULAN KNOWLEDGE. `archive.ministries` (`ARCHIVE_MINISTRIES`) lists `{ministryId, name}`. The connector maps the sheet's `Kementrian` text to `ministryId` by name (case-insensitive), and the backend rejects a `metadata.ministryId` that is not registered. The ministry therefore comes from the row, not the folder, and changes when the row is edited. Empty, malformed, or missing configuration fails closed. The PDF must be observed in the registered folder. Connector-reported membership is authenticated evidence, not independently fetched during ingestion.
 
 ## HTTP protocol
 
@@ -26,6 +31,7 @@ Set `ARCHIVE_SOURCE_CONFIG` to a JSON array of `{streamId,ministryId,folderId}` 
   "metadata": {
     "schemaVersion": 1,
     "driveFileId": "pdf-drive-id",
+    "ministryId": "ristek",
     "title": "Annual report",
     "description": "Report description",
     "category": "Report",
@@ -44,7 +50,7 @@ Set `ARCHIVE_SOURCE_CONFIG` to a JSON array of `{streamId,ministryId,folderId}` 
 
 `metadataDriveVersion` must be non-null for VALID observations; other observations may use null when unavailable. Sequence and version are canonical unsigned decimal strings (up to 100 digits), compared without floating-point conversion. Every distinct file observation needs its own stream sequence; retries preserve the entire canonical observation and delivery ID. Counters must survive scanner restarts. Re-registering a source or transferring document ownership requires a separate controlled migration.
 
-Metadata keys are strict: title is required and 1–300 characters. Description/category are optional, default to empty strings, and allow 0–5000/0–100 characters. Year is optional, defaults to null, and otherwise accepts integers 1900–9999. Authors is optional, defaults to an empty array, and accepts up to 30 nonempty strings of at most 200 characters. PDF requires matching ID, exact MIME type, 64 hexadecimal SHA-256 digits, boolean public readability, and registered folder. Optional `size` is a positive safe integer and `name` is at most 300 characters. Identifiers are 1–200 alphanumeric, underscore, or hyphen characters. Optional envelope `diagnostics` is a string of at most 2000 characters; its normalized value participates in the delivery hash but is excluded from stored snapshots and logs. Object keys are recursively sorted for canonical hashing. Unknown fields, including notes, are rejected.
+Metadata keys are strict: `ministryId` is required and must be registered in `archive.ministries`; title is required and 1–300 characters. Description/category are optional, default to empty strings, and allow 0–5000/0–100 characters. Year is optional, defaults to null, and otherwise accepts integers 1900–9999. Authors is optional, defaults to an empty array, and accepts up to 30 nonempty strings of at most 200 characters. PDF requires matching ID, exact MIME type, 64 hexadecimal SHA-256 digits, boolean public readability, and registered folder. Optional `size` is a positive safe integer and `name` is at most 300 characters. Identifiers are 1–200 alphanumeric, underscore, or hyphen characters. Optional envelope `diagnostics` is a string of at most 2000 characters; its normalized value participates in the delivery hash but is excluded from stored snapshots and logs. Object keys are recursively sorted for canonical hashing. Unknown fields, including notes, are rejected.
 
 For `INVALID`, `MISSING`, or `UNAVAILABLE`, omit metadata/pdf. These are valid file-specific observations that suppress the whole entry while retaining its last snapshot. `SYNC_ERROR` also omits metadata/pdf and never changes document watermarks or states. It writes an attempt log and reserves its delivery/sequence in the transactional ledger, so reusing those identifiers for different payloads conflicts. Use it for incomplete inventories, pagination failure, global authentication failure, or other scan-wide errors. Never infer missing files from an incomplete scan.
 
@@ -72,24 +78,9 @@ Unit tests cover strict schema, bindings, source authority, and large counters. 
 
 Last verified on 2026-11-16 on branch `dev_be`: `pnpm test`, `pnpm test:integration`, `pnpm test:http` (Newman), `pnpm api:check`, `pnpm lint`, `pnpm typecheck`, and `pnpm build` passed. No live Drive, Apps Script, or production MongoDB was used.
 
-## Contributor metadata example
+## Contributor steps
 
-Keep one mutable `.md` file per document and update that file in place. Its Drive file ID is the document identity. For example:
-
-```yaml
----
-schemaVersion: 1
-driveFileId: newly-uploaded-pdf-drive-id
-title: Annual ministry report
-description: Activities and outcomes for the year.
-category: Report
-year: 2026
-authors:
-  - Ministry documentation team
----
-```
-
-The frontmatter `driveFileId` identifies the PDF, not this Markdown file. Upload replacements with a new PDF Drive ID, then change this reference. The scanner supplies the Markdown file's identity/version, source folder, checksum, and public-readability evidence in the ingestion envelope. It sends only the defined metadata keys; body text and notes do not become publication metadata. Description, category, year, and authors may be omitted as described above.
+See `docs/panduan-arsip-kementerian.md`. In short: upload the PDF to KUMPULAN KNOWLEDGE, share it as "Anyone with the link: Viewer" (the folder already is), and add its row to LIST KNOWLEDGE with the exact file name, the author, and the ministry as listed in the sheet's dropdown. Delete the row (or the PDF) to remove the document from the website.
 
 ## Public list filters
 
@@ -97,7 +88,7 @@ The frontmatter `driveFileId` identifies the PDF, not this Markdown file. Upload
 
 | Parameter | Meaning |
 |---|---|
-| `ministryId` | Exact ministry ID from `ARCHIVE_SOURCE_CONFIG`. |
+| `ministryId` | Exact ministry ID from `archive.ministries`. |
 | `category` | Exact category, case-insensitive. |
 | `year` | Four-digit document year (1900 or later). |
 | `q` | 1–100 characters. Case-insensitive substring search over title, description, category and authors. Regex characters are matched literally. |

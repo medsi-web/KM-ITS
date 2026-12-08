@@ -1,12 +1,36 @@
 import { ApiError } from "../../lib/http.ts";
 import type { AdminAccount, AdminRole, AdminSession } from "./models.ts";
-import { accessTransaction, audit, getAuthStore } from "./store.ts";
+import { accessTransaction, actorRef, audit, getAuthStore } from "./store.ts";
 import type { AuthStore } from "./store.ts";
 import { normalizedUsername, verifyPassword } from "./password.ts";
 import { cookieName, opaqueToken, readCookie, requireCsrf, SESSION_SECONDS, tokenHash } from "./security.ts";
 import type { ClientSession } from "mongodb";
 
 export interface AdminContext { account: AdminAccount; session: AdminSession; token: string }
+
+/** What an admin content mutation gets inside the shared access transaction. */
+export interface AdminTransaction {
+  session: ClientSession;
+  actor: AdminAccount;
+  /** Writes an audit record carrying the actor reference plus `changes`. */
+  audit(action: string, targetId: string, changes?: Record<string, unknown>): Promise<void>;
+}
+
+/**
+ * Runs one admin content mutation (ADMIN or SUPER_ADMIN): opens the access
+ * transaction, re-checks that the session's account is still active and may
+ * act, and hands the action an audit writer bound to that actor.
+ */
+export async function adminTransaction<T>(context: AdminContext, action: (transaction: AdminTransaction) => Promise<T>): Promise<T> {
+  const auth = await getAuthStore();
+  return accessTransaction(auth, async (session) => {
+    const actor = await assertCurrentActor(auth, context, session, false);
+    return action({
+      session, actor,
+      audit: (name, targetId, changes) => audit(auth, session, name, actor._id, targetId, { actor: actorRef(actor), ...changes }),
+    });
+  });
+}
 
 export const invalidLogin = () => new ApiError(401, "INVALID_CREDENTIALS", "Invalid username or password.");
 

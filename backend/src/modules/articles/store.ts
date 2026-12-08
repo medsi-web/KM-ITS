@@ -19,10 +19,14 @@ export async function getArticleStore(): Promise<ArticleStore> {
 
 export async function initializeArticles(database: Db): Promise<void> {
   const store = articleCollections(database);
-  await store.articles.createIndex({ formId: 1, responseId: 1 }, { unique: true });
+  // The Google Form identity index predates the Drive folder source; a leftover
+  // unique index on absent fields would reject every second article.
+  await store.articles.dropIndex("formId_1_responseId_1").catch(() => undefined);
+  await store.syncLogs.dropIndex("responseId_1_receivedAt_-1").catch(() => undefined);
+  await store.articles.createIndex({ folderId: 1, articleId: 1 }, { unique: true });
   await store.articles.createIndex({ isPublished: 1, firstPublishedAt: -1, _id: 1 });
   await store.articles.createIndex({ updatedAt: -1, _id: 1 });
   await store.syncLogs.createIndex({ receivedAt: -1, _id: -1 });
-  await store.syncLogs.createIndex({ responseId: 1, receivedAt: -1 });
+  await store.syncLogs.createIndex({ articleId: 1, receivedAt: -1 });
   await markSchemaReady(database, "article_control");
 }

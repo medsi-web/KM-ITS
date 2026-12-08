@@ -1,6 +1,6 @@
 export type SourceState = "VALID" | "INVALID" | "MISSING" | "UNAVAILABLE" | "UNKNOWN";
 export interface ArchiveSnapshot {
-  metadata: { schemaVersion: 1; driveFileId: string; title: string; description: string; category: string; year: number | null; authors: string[] };
+  metadata: { schemaVersion: 1; driveFileId: string; ministryId: string; title: string; description: string; category: string; year: number | null; authors: string[] };
   pdf: { driveFileId: string; mimeType: "application/pdf"; sha256: string; size?: number; name?: string; publicReadable: boolean };
   fingerprint: string;
 }
