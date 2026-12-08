@@ -18,7 +18,7 @@ Panduan ini melengkapi **SOP ARTIKEL** di folder Google Drive **Website**. Artik
 
 ## 3. Isi Google Docs
 
-Baris-baris pertama berisi data artikel dengan format `Nama: isi`. Setelah itu buat **garis pemisah**: ketik `---` di satu baris, atau pakai menu *Insert → Horizontal line*. Isi artikel ditulis di bawah garis.
+Baris-baris pertama berisi data artikel dengan format `Nama: isi`. Setelah itu buat **garis pemisah**: ketik `---` di satu baris (Google Docs sering mengubahnya menjadi `—`; itu tetap dikenali), atau pakai menu *Insert → Horizontal line*. Isi artikel ditulis di bawah garis.
 
 ```
 Penulis: Akbar, Budi

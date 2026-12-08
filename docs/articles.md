@@ -27,7 +27,7 @@ Paragraf kedua.
 [gambar: grafik.webp | Grafik anggaran 2026]
 ```
 
-- Lines before the first horizontal rule (`---`, or a Docs horizontal line) are the
+- Lines before the first horizontal rule (`---`, a Docs horizontal line, or a line of em dashes, which Docs autocorrects `---` into) are the
   header. `Penulis` (comma separated) and `Kementerian` are required; `Kategori`,
   `Ringkasan`, `Judul` (overrides the folder name) and `Sampul` (cover file name)
   are optional. Bold or italic keys are accepted.

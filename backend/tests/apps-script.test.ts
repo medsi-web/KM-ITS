@@ -348,6 +348,16 @@ test("articles connector turns an article folder into a submission the backend a
   assert.equal(validateArticleBatch(articles.requests[2].body).items[0].ok, true);
 });
 
+test("article separators: typed dashes, a Docs horizontal line, and the em dash Docs autocorrects ---- into", () => {
+  const { call } = connector();
+  for (const line of ["---", "\---", "***", "___", "—", "– –", "**—**", "———"]) {
+    const result = call("articlesParse_", `Penulis: A\nKementerian: B\n${line}\nIsi artikel.`, "Judul", []) as { article?: { body: string }; error?: string };
+    assert.equal(result.article?.body, "Isi artikel.", line);
+  }
+  const plainText = call("articlesParse_", "Penulis: A\nKementerian: B\nKalimat — dengan tanda pisah.\nIsi.", "Judul", []) as { error?: string };
+  assert.match(plainText.error ?? "", /garis pemisah/, "an em dash inside text is not a separator");
+});
+
 test("articles connector skips folders that break the SOP and the backend enforces image limits", () => {
   useArticleSource();
   const missingSeparator = "Penulis: A\nKementerian: B\n\nIsi tanpa pemisah.";

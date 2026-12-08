@@ -24,7 +24,9 @@ var ARTICLES = {
     'ringkasan': 'summary', 'judul': 'title', 'sampul': 'cover',
   },
   // A horizontal rule as Google Docs exports it, or typed dashes (possibly escaped).
-  SEPARATOR: /^\s*(?:(?:\\?-\s*){3,}|(?:\*\s*){3,}|(?:_\s*){3,})$/,
+  // Docs autocorrects a typed "---" into an em dash, so a line of only em/en
+  // dashes (optionally bold, e.g. **—**) counts too.
+  SEPARATOR: /^\s*(?:(?:\\?-\s*){3,}|(?:\*\s*){3,}|(?:_\s*){3,}|[*_]*\s*[—–][\s—–-]*[*_]*)$/,
   // [gambar: nama.webp] or [gambar: nama.webp | keterangan]; Docs export escapes the brackets.
   MARKER: /\\?\[\s*gambar\s*:\s*([^\]|\\]+?)\s*(?:\|\s*([^\]\\]*?)\s*)?\\?\]/gi,
 };
