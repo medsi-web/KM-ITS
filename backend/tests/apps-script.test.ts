@@ -42,6 +42,14 @@ function connector(options: { properties?: Record<string, string>; folders?: Rec
     }) },
     LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock: () => {} }) },
     UrlFetchApp: { fetch(url: string, init: Json) {
+      const csv = /\/files\/([^/]+)\/export\?mimeType=text%2Fcsv$/.exec(url);
+      if (csv) {
+        const sheet = options.sheets?.[decodeURIComponent(csv[1])];
+        if (sheet instanceof Error) throw sheet;
+        const quote = (cell: string) => (/[",\n\r]/.test(cell) ? `"${cell.replace(/"/g, '""')}"` : cell);
+        const text = sheet ? sheet.map(row => row.map(quote).join(",")).join("\r\n") : "";
+        return { getResponseCode: () => (sheet ? 200 : 404), getContentText: () => text };
+      }
       const exported = /\/files\/([^/]+)\/export\?mimeType=text%2Fmarkdown$/.exec(url);
       if (exported) {
         exports.push(decodeURIComponent(exported[1]));
@@ -88,12 +96,6 @@ function connector(options: { properties?: Record<string, string>; folders?: Rec
     },
     Calendar: { Events: { list: (_calendarId: string, query: Json) => options.calendar!(plain(query)) } },
     ScriptApp: { getOAuthToken: () => "oauth-token" },
-    SpreadsheetApp: { openById(id: string) {
-      const sheet = options.sheets?.[id];
-      if (sheet === undefined) throw new Error("Spreadsheet not found");
-      if (sheet instanceof Error) throw sheet;
-      return { getSheets: () => [{ getDataRange: () => ({ getDisplayValues: () => sheet.map(row => [...row]) }) }] };
-    } },
   };
   Object.assign(sandbox, options.services);
   sandbox.globalThis = sandbox;
@@ -192,6 +194,12 @@ test("knowledge connector reports invalid rows, ambiguous names, private PDFs an
   const noHeader = connector({ properties: ARCHIVE_PROPS, folders: { folderK: [] }, sheets: { sheetK: [["random"]] } });
   noHeader.call("syncArchive");
   assert.match(String(noHeader.requests[0].body.diagnostics), /Nama File/);
+});
+
+test("the LIST KNOWLEDGE CSV parser handles quotes, commas, line breaks and a BOM", () => {
+  const { call } = connector();
+  assert.deepEqual(call("archiveParseCsv_", '﻿No,Nama File,Deskripsi\r\n1,"a,b","Kata ""kunci""\nbaris dua"\r\n2,,\n'),
+    [["No", "Nama File", "Deskripsi"], ["1", "a,b", 'Kata "kunci"\nbaris dua'], ["2", "", ""]]);
 });
 
 test("knowledge connector stops on authentication failure and validates its configuration", () => {
@@ -434,7 +442,7 @@ test("checkSetup reports each source, the knowledge sheet and the articles folde
   assert.match(lines[2], /"Keuangan"/);
   assert.match(lines[3], /1 rows/);
   assert.match(lines[4], /notAFolder is not a folder/);
-  assert.match(lines[5], /Spreadsheet not found/);
+  assert.match(lines[5], /LIST KNOWLEDGE export failed \(HTTP 404\)/);
   assert.match(lines[6], /Agenda KM ITS/);
   assert.match(lines[7], /"SOP ARTIKEL" \(2 article folders\)/);
   assert.match((connector({ properties: { KMITS_BACKEND_URL: "" } }).call("checkSetup") as string[])[0], /^FAIL Script Properties/);

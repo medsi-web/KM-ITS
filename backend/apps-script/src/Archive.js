@@ -137,7 +137,13 @@ function archiveListFolder_(folderId) {
  * example row (No = "contoh") is skipped.
  */
 function archiveReadSheet_(sheetId) {
-  var values = SpreadsheetApp.openById(sheetId).getSheets()[0].getDataRange().getDisplayValues();
+  // Drive's CSV export (first tab, displayed values) needs only drive.readonly;
+  // SpreadsheetApp.openById would require the full read/write spreadsheets scope.
+  var response = UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(sheetId) + '/export?mimeType=text%2Fcsv', {
+    headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, muteHttpExceptions: true,
+  });
+  if (response.getResponseCode() !== 200) throw new Error('LIST KNOWLEDGE export failed (HTTP ' + response.getResponseCode() + ').');
+  var values = archiveParseCsv_(response.getContentText());
   var headerIndex = -1;
   for (var r = 0; r < values.length && headerIndex < 0; r++) {
     if (values[r].some(function (cell) { return archiveKey_(cell) === 'nama file'; })) headerIndex = r;
@@ -157,6 +163,34 @@ function archiveReadSheet_(sheetId) {
     Object.keys(columns).forEach(function (field) { row[field] = archiveClean_(line[columns[field]]); });
     if (row.fileName || row.fileId) rows.push(row);
   }
+  return rows;
+}
+
+/** RFC 4180 CSV: quoted fields may hold commas, quotes ("") and line breaks. */
+function archiveParseCsv_(text) {
+  var rows = [];
+  var row = [];
+  var field = '';
+  var quoted = false;
+  var source = String(text).replace(/^﻿/, '');
+  for (var i = 0; i < source.length; i++) {
+    var c = source[i];
+    if (quoted) {
+      if (c === '"' && source[i + 1] === '"') { field += '"'; i++; }
+      else if (c === '"') quoted = false;
+      else field += c;
+    } else if (c === '"') {
+      quoted = true;
+    } else if (c === ',') {
+      row.push(field); field = '';
+    } else if (c === '\n' || c === '\r') {
+      if (c === '\r' && source[i + 1] === '\n') i++;
+      row.push(field); rows.push(row); row = []; field = '';
+    } else {
+      field += c;
+    }
+  }
+  if (field || row.length) { row.push(field); rows.push(row); }
   return rows;
 }
 
