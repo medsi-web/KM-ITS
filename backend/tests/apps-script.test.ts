@@ -18,16 +18,17 @@ afterEach(() => { process.env = { ...originalEnvironment }; });
 
 type Json = Record<string, unknown>;
 type Reply = { status: number; body?: unknown } | { throws: string };
-interface DriveFile { id: string; name: string; mimeType: string; version: string; size?: string; sha256Checksum?: string; content?: string; bytes?: Buffer; access?: string }
+interface DriveFile { id: string; name: string; mimeType: string; version?: string; size?: string; sha256Checksum?: string; content?: string; bytes?: Buffer; access?: string; modifiedTime?: string; lastModifyingUser?: { emailAddress: string } }
 
 const plain = <T>(value: T): T => (value === undefined ? value : JSON.parse(JSON.stringify(value)));
 const ok = (data: unknown) => ({ status: 200, body: { success: true, data } });
 
-function connector(options: { properties?: Record<string, string>; folders?: Record<string, DriveFile[] | Error>; calendar?: (options: Json) => unknown; form?: unknown; services?: Json } = {}) {
+function connector(options: { properties?: Record<string, string>; folders?: Record<string, DriveFile[] | Error>; sheets?: Record<string, string[][] | Error>; docs?: Record<string, string | number>; calendar?: (options: Json) => unknown; form?: unknown; services?: Json } = {}) {
   const properties = new Map(Object.entries({
     KMITS_BACKEND_URL: "https://kmits.example", KMITS_INGESTION_SECRET: SECRET, ...options.properties,
   }));
   const requests: { url: string; body: Json; authorization: string }[] = [];
+  const exports: string[] = [];
   let reply: (body: Json, url: string) => Reply = () => ok({ outcome: "applied", results: [] });
   const logs: string[] = [];
   const files = () => Object.values(options.folders ?? {}).flatMap(value => value instanceof Error ? [] : value);
@@ -41,6 +42,12 @@ function connector(options: { properties?: Record<string, string>; folders?: Rec
     }) },
     LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock: () => {} }) },
     UrlFetchApp: { fetch(url: string, init: Json) {
+      const exported = /\/files\/([^/]+)\/export\?mimeType=text%2Fmarkdown$/.exec(url);
+      if (exported) {
+        exports.push(decodeURIComponent(exported[1]));
+        const doc = options.docs?.[decodeURIComponent(exported[1])];
+        return { getResponseCode: () => (typeof doc === "string" ? 200 : doc ?? 404), getContentText: () => (typeof doc === "string" ? doc : "") };
+      }
       const body = (init.payload === undefined ? {} : JSON.parse(String(init.payload))) as Json;
       requests.push({ url, body, authorization: ((init.headers ?? {}) as Json).Authorization as string });
       const answer = reply(body, url);
@@ -62,7 +69,9 @@ function connector(options: { properties?: Record<string, string>; folders?: Rec
       const folderId = /^'([^']+)' in parents/.exec(String(query.q))![1];
       const entry = options.folders?.[folderId];
       if (entry instanceof Error) throw entry;
-      return { files: (entry ?? []).map(({ id, name, mimeType, version, size, sha256Checksum }) => ({ id, name, mimeType, version, size, sha256Checksum })) };
+      const onlyFolders = String(query.q).includes("mimeType = 'application/vnd.google-apps.folder'");
+      return { files: (entry ?? []).filter(file => !onlyFolders || file.mimeType === "application/vnd.google-apps.folder")
+        .map(({ id, name, mimeType, version, size, sha256Checksum, modifiedTime, lastModifyingUser }) => ({ id, name, mimeType, version, size, sha256Checksum, modifiedTime, lastModifyingUser })) };
     } } },
     DriveApp: {
       Access: { ANYONE: "ANYONE", ANYONE_WITH_LINK: "ANYONE_WITH_LINK", PRIVATE: "PRIVATE" },
@@ -78,7 +87,13 @@ function connector(options: { properties?: Record<string, string>; folders?: Rec
       },
     },
     Calendar: { Events: { list: (_calendarId: string, query: Json) => options.calendar!(plain(query)) } },
-    FormApp: { openById: () => options.form },
+    ScriptApp: { getOAuthToken: () => "oauth-token" },
+    SpreadsheetApp: { openById(id: string) {
+      const sheet = options.sheets?.[id];
+      if (sheet === undefined) throw new Error("Spreadsheet not found");
+      if (sheet instanceof Error) throw sheet;
+      return { getSheets: () => [{ getDataRange: () => ({ getDisplayValues: () => sheet.map(row => [...row]) }) }] };
+    } },
   };
   Object.assign(sandbox, options.services);
   sandbox.globalThis = sandbox;
@@ -87,138 +102,113 @@ function connector(options: { properties?: Record<string, string>; folders?: Rec
     vm.runInContext(readFileSync(path.join(SOURCE, file), "utf8"), sandbox, { filename: file });
   }
   const call = (name: string, ...args: unknown[]) => plain((sandbox[name] as (...a: unknown[]) => unknown)(...args));
-  return { call, requests, properties, logs, setReply: (next: typeof reply) => { reply = next; } };
+  return { call, requests, exports, properties, logs, setReply: (next: typeof reply) => { reply = next; } };
 }
 
-// ---- Archive ----------------------------------------------------------------
+// ---- Knowledge (Archive) --------------------------------------------------------
 
-const STREAM = { streamId: "finance", folderId: "folderA" };
+const STREAM = { streamId: "knowledge", folderId: "folderK", sheetId: "sheetK" };
+const MINISTRIES = [{ ministryId: "ristek", name: "Riset dan Teknologi" }, { ministryId: "sosmas", name: "Sosial Masyarakat" }];
+const ARCHIVE_PROPS = { KMITS_ARCHIVE_STREAMS: JSON.stringify([STREAM]), KMITS_MINISTRIES: JSON.stringify(MINISTRIES) };
 function useArchiveSources() {
-  process.env.ARCHIVE_SOURCE_CONFIG = JSON.stringify([{ ...STREAM, ministryId: "finance" }]);
+  process.env.ARCHIVE_SOURCE_CONFIG = JSON.stringify([{ streamId: STREAM.streamId, folderId: STREAM.folderId }]);
+  process.env.ARCHIVE_MINISTRIES = JSON.stringify(MINISTRIES);
 }
-const METADATA = `---
-schemaVersion: 1
-driveFileId: pdf1
-title: "Laporan Tahunan: Keuangan"   # quoted because of the colon
-description: >
-  Ringkasan kegiatan
-  dan anggaran.
-category: Report
-year: 2026
-authors:
-  - Tim Keuangan
-  - 'Kementerian O''Brien'
----
-Notes below the frontmatter are ignored.
-`;
-const metadataFile = (content = METADATA, version = "3"): DriveFile => ({ id: "meta1", name: "laporan.md", mimeType: "text/markdown", version, size: "300", content });
-const pdfFile = (extra: Partial<DriveFile> = {}): DriveFile => ({ id: "pdf1", name: "Laporan.pdf", mimeType: "application/pdf", version: "5", size: "1000", sha256Checksum: "AB".repeat(32), ...extra });
+const HEADER = ["No", "Nama File", "Penulis", "Kementrian", "Kategori", "", "[merged] KUMPULAN DRIVE ADA DISINI"];
+const sheetRows = (...rows: string[][]) => [HEADER, ["contoh", "kajian_kebijakan", "Akbar", "Riset dan Teknologi", ""], ...rows];
+const pdfFile = (id: string, name: string, extra: Partial<DriveFile> = {}): DriveFile => ({ id, name, mimeType: "application/pdf", version: "5", size: "1000", sha256Checksum: "AB".repeat(32), ...extra });
 
-test("frontmatter parser follows the backend metadata rules", () => {
-  const { call } = connector();
-  assert.deepEqual(call("archiveParseMetadata_", METADATA), { metadata: {
-    schemaVersion: 1, driveFileId: "pdf1", title: "Laporan Tahunan: Keuangan", description: "Ringkasan kegiatan dan anggaran.",
-    category: "Report", year: 2026, authors: ["Tim Keuangan", "Kementerian O'Brien"],
-  } });
-  assert.deepEqual(call("archiveParseMetadata_", "﻿---\r\nschemaVersion: 1\r\ndriveFileId: x_1\r\ntitle: 2026\r\nauthors: [A, \"B, C\"]\r\ndescription: |\r\n  line one\r\n  line two\r\n---\r\n"),
-    { metadata: { schemaVersion: 1, driveFileId: "x_1", title: "2026", description: "line one\nline two", authors: ["A", "B, C"] } });
-  const failures: [string, RegExp][] = [
-    ["schemaVersion: 1\n", /start with a ---/],
-    ["---\nschemaVersion: 1\n", /not closed/],
-    ["---\nschemaVersion: 1\ndriveFileId: p\ntitle: T\nnotes: hi\n---", /Unknown field "notes"/],
-    ["---\nschemaVersion: 1\ndriveFileId: p\n---", /"title" is required/],
-    ["---\nschemaVersion: 2\ndriveFileId: p\ntitle: T\n---", /schemaVersion: 1/],
-    ["---\nschemaVersion: 1\ndriveFileId: p\ntitle: T\nyear: 26\n---", /four-digit year/],
-    ["---\nschemaVersion: 1\ndriveFileId: p\ntitle: T\ntitle: U\n---", /appears twice/],
-    ["---\nschemaVersion: 1\ndriveFileId: bad id\ntitle: T\n---", /Drive file ID/],
-    ["---\nschemaVersion: 1\ndriveFileId: p\ntitle: T\nauthors: [" + Array(31).fill("a").join(",") + "]\n---", /at most 30/],
-    ["---\nschemaVersion: 1\ndriveFileId: p\ntitle: x\n  indented: no\n---", /key: value/],
-  ];
-  for (const [text, message] of failures) {
-    const result = call("archiveParseMetadata_", text) as { error?: string };
-    assert.match(result.error ?? "", message, text);
-  }
-});
-
-test("archive connector sends valid observations once and reports changes, failures and missing files", () => {
+test("knowledge connector matches sheet rows to PDFs and sends observations the backend accepts", () => {
   useArchiveSources();
-  const folder = [metadataFile(), pdfFile()];
-  const archive = connector({ properties: { KMITS_ARCHIVE_STREAMS: JSON.stringify([STREAM]) }, folders: { folderA: folder } });
-  archive.call("syncArchive");
-  assert.equal(archive.requests.length, 1);
-  const first = archive.requests[0];
-  assert.equal(first.url, "https://kmits.example/api/internal/sync/archives");
-  assert.equal(first.authorization, `Bearer ${SECRET}`);
-  const observation = validateObservation(first.body);
-  assert.equal(observation.observation, "VALID");
-  assert.equal(observation.snapshot!.metadata.title, "Laporan Tahunan: Keuangan");
-  assert.equal(observation.snapshot!.pdf.sha256, "ab".repeat(32));
-  assert.equal(observation.snapshot!.pdf.publicReadable, true);
-  assert.equal(observation.metadataDriveVersion, "3");
-  assert.equal(first.body.deliveryId, `d-${first.body.scanSequence}`);
+  const folder = [pdfFile("pdf1", "Kajian_Kebijakan_Kampus.pdf"), pdfFile("pdf2", "laporan-2026.PDF"), { id: "img", name: "x.png", mimeType: "image/png", version: "1" }];
+  const sheet = sheetRows(
+    ["1", "kajian_kebijakan_kampus", "Akbar, Budi", "riset dan teknologi", "Kajian"],
+    ["2", "Laporan-2026.pdf", "Cici", "Sosial Masyarakat", ""],
+    ["3", "tidak-ada", "Dodi", "Riset dan Teknologi", ""],
+  );
+  const archive = connector({ properties: ARCHIVE_PROPS, folders: { folderK: folder }, sheets: { sheetK: sheet } });
+  const [stats] = archive.call("syncArchive") as { rows: number; sent: number; skippedRows: number }[];
+  assert.equal(stats.rows, 3, "the contoh row is skipped"); assert.equal(stats.sent, 2); assert.equal(stats.skippedRows, 1, "a row without a PDF is only logged");
+  const [first, second] = archive.requests.map(request => validateObservation(request.body));
+  assert.equal(first.metadataFileId, "pdf1", "the PDF ID is the identity");
+  assert.deepEqual(plain(first.snapshot!.metadata), { schemaVersion: 1, driveFileId: "pdf1", ministryId: "ristek", title: "Kajian Kebijakan Kampus", description: "", category: "Kajian", year: null, authors: ["Akbar", "Budi"] });
+  assert.equal(first.metadataDriveVersion, "5");
+  assert.equal(second.snapshot!.metadata.ministryId, "sosmas"); assert.equal(second.snapshot!.metadata.title, "laporan 2026");
+  assert.ok(archive.logs.some(line => /no PDF named "tidak-ada"/.test(line)));
 
   archive.call("syncArchive");
-  assert.equal(archive.requests.length, 1, "an unchanged folder sends nothing");
+  assert.equal(archive.requests.length, 2, "an unchanged sheet and folder send nothing");
 
-  folder[0] = metadataFile(METADATA.replace("Laporan Tahunan: Keuangan", "Laporan Revisi"), "4");
+  sheet[2] = ["1", "kajian_kebijakan_kampus", "Akbar, Budi", "Sosial Masyarakat", "Kajian"];
   archive.setReply(() => ({ status: 503, body: { success: false, error: { code: "ARCHIVE_STORE_UNAVAILABLE" } } }));
   archive.call("syncArchive");
   archive.setReply(() => ok({ outcome: "applied" }));
   archive.call("syncArchive");
-  assert.equal(archive.requests.length, 3, "a failed send is observed again on the next run");
-  const [failed, retried] = archive.requests.slice(1).map(request => request.body);
-  assert.equal(validateObservation(retried).snapshot!.metadata.title, "Laporan Revisi");
+  assert.equal(archive.requests.length, 4, "a failed send is observed again on the next run");
+  const [failed, retried] = archive.requests.slice(2).map(request => request.body);
+  assert.equal(validateObservation(retried).snapshot!.metadata.ministryId, "sosmas", "a row edit moves the document");
   assert.ok(BigInt(retried.scanSequence as string) > BigInt(failed.scanSequence as string));
-  assert.ok(BigInt(failed.scanSequence as string) > BigInt(first.body.scanSequence as string));
 
-  folder.splice(0, 1);
+  sheet.splice(2, 1);
   archive.call("syncArchive");
-  const missing = validateObservation(archive.requests[3].body);
-  assert.equal(missing.observation, "MISSING"); assert.equal(missing.metadataFileId, "meta1"); assert.equal(missing.snapshot, null);
+  const missing = validateObservation(archive.requests[4].body);
+  assert.equal(missing.observation, "MISSING"); assert.equal(missing.metadataFileId, "pdf1");
   archive.call("syncArchive");
-  assert.equal(archive.requests.length, 4, "MISSING is reported once");
+  assert.equal(archive.requests.length, 5, "MISSING is reported once");
 });
 
-test("archive connector suppresses invalid metadata, unavailable or private PDFs, and reports scan errors", () => {
+test("knowledge connector reports invalid rows, ambiguous names, private PDFs and read errors", () => {
   useArchiveSources();
-  const folder: DriveFile[] = [metadataFile("---\nschemaVersion: 1\ntitle: No PDF reference\n---")];
-  const archive = connector({ properties: { KMITS_ARCHIVE_STREAMS: JSON.stringify([STREAM]) }, folders: { folderA: folder } });
-  archive.call("syncArchive");
-  const invalid = validateObservation(archive.requests[0].body);
-  assert.equal(invalid.observation, "INVALID"); assert.match(invalid.diagnostics!, /driveFileId/);
-
-  folder[0] = metadataFile(METADATA, "4");
-  archive.call("syncArchive");
-  assert.equal(validateObservation(archive.requests[1].body).observation, "UNAVAILABLE", "the referenced PDF is not in the folder");
-
   const bytes = Buffer.from("%PDF-1.7 test");
-  folder.push(pdfFile({ sha256Checksum: undefined, bytes, access: "PRIVATE", version: "6" }));
-  folder[0] = metadataFile(METADATA, "5");
+  const folder = [pdfFile("dup1", "Sama.pdf"), pdfFile("dup2", "sama.pdf"), pdfFile("p3", "Tiga.pdf"), pdfFile("p4", "Empat.pdf"),
+    pdfFile("p5", "Lima.pdf", { sha256Checksum: undefined, bytes, access: "PRIVATE" }), pdfFile("p6aaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "Enam.pdf")];
+  const sheet = sheetRows(
+    ["1", "sama", "A", "Riset dan Teknologi", ""],
+    ["2", "tiga", "", "Riset dan Teknologi", ""],
+    ["3", "empat", "B", "Kementerian Fiktif", ""],
+    ["4", "lima", "C", "ristek", ""],
+    ["5", "enam", "D", "Riset dan Teknologi", ""],
+    ["6", "", "E", "Riset dan Teknologi", ""],
+  );
+  sheet[0].push("ID File");
+  sheet[7] = ["6", "beda nama", "E", "Riset dan Teknologi", "", "", "", "https://drive.google.com/file/d/p6aaaaaaaaaaaaaaaaaaaaaaaaaaaaa/view"];
+  const archive = connector({ properties: ARCHIVE_PROPS, folders: { folderK: folder }, sheets: { sheetK: sheet } });
   archive.call("syncArchive");
-  const privatePdf = validateObservation(archive.requests[2].body);
-  assert.equal(privatePdf.observation, "VALID");
-  assert.equal(privatePdf.snapshot!.pdf.publicReadable, false);
-  assert.equal(privatePdf.snapshot!.pdf.sha256, createHash("sha256").update(bytes).digest("hex"), "hashes the PDF when Drive has no checksum");
+  const byId = Object.fromEntries(archive.requests.map(request => [request.body.metadataFileId, validateObservation(request.body)]));
+  assert.equal(byId.dup1.observation, "INVALID"); assert.match(byId.dup1.diagnostics!, /lebih dari satu PDF/);
+  assert.equal(byId.p3.observation, "INVALID"); assert.match(byId.p3.diagnostics!, /Penulis kosong/);
+  assert.equal(byId.p4.observation, "INVALID"); assert.match(byId.p4.diagnostics!, /tidak terdaftar/);
+  assert.equal(byId.p5.observation, "VALID", "the ministry may also be written as its ID");
+  assert.equal(byId.p5.snapshot!.pdf.publicReadable, false);
+  assert.equal(byId.p5.snapshot!.pdf.sha256, createHash("sha256").update(bytes).digest("hex"), "hashes the PDF when Drive has no checksum");
+  assert.equal(byId.p6aaaaaaaaaaaaaaaaaaaaaaaaaaaaa.observation, "INVALID", "two rows (by name and by ID File) point to the same PDF");
+  assert.match(byId.p6aaaaaaaaaaaaaaaaaaaaaaaaaaaaa.diagnostics!, /lebih dari satu baris/);
 
-  const broken = connector({ properties: { KMITS_ARCHIVE_STREAMS: JSON.stringify([STREAM]) }, folders: { folderA: new Error("Drive quota exceeded") } });
+  const broken = connector({ properties: ARCHIVE_PROPS, folders: { folderK: [] }, sheets: { sheetK: new Error("Sheet quota exceeded") } });
   broken.call("syncArchive");
   const scan = validateObservation(broken.requests[0].body);
   assert.equal(scan.observation, "SYNC_ERROR"); assert.match(scan.diagnostics!, /quota/);
+
+  const noHeader = connector({ properties: ARCHIVE_PROPS, folders: { folderK: [] }, sheets: { sheetK: [["random"]] } });
+  noHeader.call("syncArchive");
+  assert.match(String(noHeader.requests[0].body.diagnostics), /Nama File/);
 });
 
-test("archive connector stops on authentication failure and validates its configuration", () => {
+test("knowledge connector stops on authentication failure and validates its configuration", () => {
   useArchiveSources();
-  const archive = connector({ properties: { KMITS_ARCHIVE_STREAMS: JSON.stringify([STREAM, { streamId: "policy", folderId: "folderB" }]) },
-    folders: { folderA: [metadataFile(), pdfFile()], folderB: [{ ...metadataFile(), id: "meta2" }] } });
+  const archive = connector({ properties: ARCHIVE_PROPS, folders: { folderK: [pdfFile("pdf1", "a.pdf"), pdfFile("pdf2", "b.pdf")] },
+    sheets: { sheetK: sheetRows(["1", "a", "A", "ristek", ""], ["2", "b", "B", "ristek", ""]) } });
   archive.setReply(() => ({ status: 401, body: { success: false, error: { code: "UNAUTHORIZED_INTEGRATION" } } }));
   const summary = archive.call("syncArchive") as { stopped: boolean }[];
-  assert.equal(archive.requests.length, 1); assert.equal(summary.length, 1); assert.equal(summary[0].stopped, true);
+  assert.equal(archive.requests.length, 1); assert.equal(summary[0].stopped, true);
 
   for (const [properties, message] of [
     [{ KMITS_BACKEND_URL: "" }, /KMITS_BACKEND_URL/],
     [{ KMITS_BACKEND_URL: "http://localhost:3000" }, /HTTPS/],
     [{ KMITS_INGESTION_SECRET: "short" }, /KMITS_INGESTION_SECRET/],
-    [{ KMITS_ARCHIVE_STREAMS: "[{\"streamId\":\"x\"}]" }, /folderId/],
+    [{ ...ARCHIVE_PROPS, KMITS_ARCHIVE_STREAMS: JSON.stringify([{ streamId: "x", folderId: "y" }]) }, /sheetId/],
+    [{ KMITS_ARCHIVE_STREAMS: JSON.stringify([STREAM]) }, /KMITS_MINISTRIES is required/],
+    [{ ...ARCHIVE_PROPS, KMITS_MINISTRIES: "[{\"ministryId\":\"x\"}]" }, /KMITS_MINISTRIES must be/],
     [{ KMITS_ARCHIVE_STREAMS: "{broken" }, /not valid JSON/],
   ] as const) {
     assert.throws(() => connector({ properties }).call("syncArchive"), message);
@@ -277,45 +267,114 @@ test("timeline connector maps Calendar events, pages, stores the sync token and 
   assert.equal(timeline.properties.get("state:timeline:syncToken"), "token-1");
 });
 
-// ---- Articles -------------------------------------------------------------------
+// ---- Articles (Google Docs in Drive folders) -----------------------------------------
 
-const FORM = "1FAIpQLSexampleFormId";
-function formResponse(id: string, submitted: string, answers: Record<string, unknown>, email = "writer@its.ac.id") {
-  return {
-    getId: () => id, getTimestamp: () => new Date(submitted), getRespondentEmail: () => email,
-    getItemResponses: () => Object.entries(answers).map(([title, answer]) => ({ getItem: () => ({ getTitle: () => title }), getResponse: () => answer })),
+const ARTICLES_ROOT = "articlesRoot";
+const FOLDER_TYPE = "application/vnd.google-apps.folder";
+const DOC_TYPE = "application/vnd.google-apps.document";
+function useArticleSource() { process.env.ARTICLE_FOLDER_ID = ARTICLES_ROOT; }
+const folderEntry = (id: string, name: string, modifiedTime = "2026-12-01T00:00:00.000Z"): DriveFile => ({ id, name, mimeType: FOLDER_TYPE, modifiedTime });
+const docEntry = (id: string, modifiedTime = "2026-12-02T00:00:00.000Z"): DriveFile => ({ id, name: "Artikel", mimeType: DOC_TYPE, modifiedTime, lastModifyingUser: { emailAddress: "penulis@its.ac.id" } });
+const webp = (id: string, name: string, size = "40000"): DriveFile => ({ id, name, mimeType: "image/webp", size, modifiedTime: "2026-12-01T12:00:00.000Z" });
+// What Drive's Markdown export produces: bold keys, escaped brackets and a pasted base64 image.
+const DOC_MARKDOWN = [
+  "**Penulis:** Akbar, Budi",
+  "**Kementerian:** Riset dan Teknologi",
+  "Kategori: Kajian",
+  "Ringkasan: Ringkasan singkat\\_artikel.",
+  "",
+  "---",
+  "",
+  "## Latar Belakang",
+  "",
+  "Paragraf pertama.",
+  "",
+  "\\[gambar: foto-kegiatan.webp\\]",
+  "",
+  "![][image1]",
+  "",
+  "Paragraf kedua.",
+  "",
+  "[gambar: Grafik.WEBP | Grafik anggaran]",
+  "",
+  "[image1]: <data:image/png;base64,iVBORw0KGgo=>",
+].join("\n");
+
+test("articles connector turns an article folder into a submission the backend accepts", () => {
+  useArticleSource();
+  const folders: Record<string, DriveFile[]> = {
+    [ARTICLES_ROOT]: [folderEntry("art1", "Kajian Kebijakan Kampus"), { id: "sop", name: "SOP ARTIKEL", mimeType: DOC_TYPE }],
+    art1: [docEntry("doc1"), webp("img_a", "foto-kegiatan.webp"), webp("img_b", "grafik.webp")],
   };
-}
+  const articles = connector({ properties: { KMITS_ARTICLES_FOLDER_ID: ARTICLES_ROOT }, folders, docs: { doc1: DOC_MARKDOWN } });
+  articles.setReply(() => ok({ results: [] }));
+  const stats = articles.call("syncArticles") as { folders: number; sent: number; done: boolean };
+  assert.equal(stats.folders, 1, "only subfolders are articles"); assert.equal(stats.sent, 1); assert.equal(stats.done, true);
+  assert.equal(articles.requests[0].url, "https://kmits.example/api/internal/sync/articles");
+  const batch = validateArticleBatch(articles.requests[0].body);
+  assert.ok(batch.items[0].ok, JSON.stringify(batch.items[0]));
+  const item = batch.items[0].value;
+  assert.equal(item.articleId, "art1", "the folder ID is the identity");
+  assert.equal(item.sourceUpdatedAt.toISOString(), "2026-12-02T00:00:00.000Z", "the newest file time orders updates");
+  assert.equal(item.editorEmail, "penulis@its.ac.id");
+  assert.equal(item.content.title, "Kajian Kebijakan Kampus");
+  assert.deepEqual(item.content.authors, ["Akbar", "Budi"]);
+  assert.equal(item.content.ministry, "Riset dan Teknologi");
+  assert.equal(item.content.category, "Kajian");
+  assert.equal(item.content.summary, "Ringkasan singkat_artikel.");
+  assert.equal(item.content.body, "## Latar Belakang\n\nParagraf pertama.\n\n![](image:img_a)\n\nParagraf kedua.\n\n![Grafik anggaran](image:img_b)",
+    "markers become image references and pasted base64 images are dropped");
+  assert.deepEqual(plain(item.content.coverImage), { driveFileId: "img_a", alt: "" }, "the first referenced image is the cover");
+  assert.equal(item.content.images.length, 2);
 
-test("articles connector maps form answers to submissions and advances its watermark only after success", () => {
-  process.env.ARTICLE_FORM_ID = FORM;
-  const responses = [
-    formResponse("2_ABaOnud1", "2026-11-16T03:00:00.000Z", { " Judul ": "Program Kerja", "Isi Artikel": "## Heading\n\nIsi.", Ringkasan: "Singkat", Kategori: "Berita", Kementerian: "Kominfo", Penulis: "Ani, Budi\nCici", "Gambar Sampul": ["1CoverFileId"], "Keterangan Gambar": "Foto tim", "Pertanyaan lain": "ignored" }),
-    formResponse("2_ABaOnud2", "2026-11-16T04:00:00.000Z", { "Judul Tulisan": "Tanpa sampul", Isi: "Teks" }, "not-an-email"),
-  ];
-  const queries: unknown[] = [];
-  const articles = connector({ properties: { KMITS_FORM_ID: FORM, KMITS_FORM_FIELDS: JSON.stringify({ title: ["Judul", "Judul Tulisan"] }) }, form: {
-    getResponses: (since?: Date) => { queries.push(since ?? null); return since ? responses.filter(response => response.getTimestamp() >= since) : responses; },
+  articles.call("syncArticles");
+  assert.equal(articles.requests.length, 1, "an unchanged folder is not exported or sent again");
+  assert.equal(articles.exports.length, 1);
+
+  folders.art1[0] = docEntry("doc1", "2026-12-03T00:00:00.000Z");
+  articles.setReply(() => ({ status: 503 }));
+  articles.call("syncArticles");
+  articles.setReply(() => ok({ results: [] }));
+  articles.call("syncArticles");
+  assert.equal(articles.requests.length, 3, "a failed batch is sent again on the next run");
+  assert.equal(validateArticleBatch(articles.requests[2].body).items[0].ok, true);
+});
+
+test("articles connector skips folders that break the SOP and the backend enforces image limits", () => {
+  useArticleSource();
+  const missingSeparator = "Penulis: A\nKementerian: B\n\nIsi tanpa pemisah.";
+  const noAuthor = "Kementerian: B\n---\nIsi.";
+  const unknownImage = "Penulis: A\nKementerian: B\n---\n[gambar: tidak-ada.webp]";
+  const folders: Record<string, DriveFile[]> = {
+    [ARTICLES_ROOT]: ["empty", "twoDocs", "noSep", "noAuthor", "noImage", "bigImage", "cover"].map(id => folderEntry(id, `Artikel ${id}`)),
+    empty: [webp("i1", "a.webp")],
+    twoDocs: [docEntry("d1"), docEntry("d2")],
+    noSep: [docEntry("dSep")],
+    noAuthor: [docEntry("dAuthor")],
+    noImage: [docEntry("dImage")],
+    bigImage: [docEntry("dBig"), webp("big", "besar.webp", String(600 * 1024))],
+    cover: [docEntry("dCover"), webp("c1", "satu.webp"), webp("c2", "COVER.webp")],
+  };
+  const articles = connector({ properties: { KMITS_ARTICLES_FOLDER_ID: ARTICLES_ROOT }, folders, docs: {
+    dSep: missingSeparator, dAuthor: noAuthor, dImage: unknownImage,
+    dBig: "Penulis: A\nKementerian: B\n---\n[gambar: besar.webp]", dCover: "Penulis: A\nKementerian: B\n---\nIsi.",
   } });
   articles.setReply(() => ok({ results: [] }));
-  const stats = articles.call("syncArticles") as { done: boolean; sent: number };
-  assert.equal(stats.done, true); assert.equal(stats.sent, 2);
+  const stats = articles.call("syncArticles") as { skipped: number; sent: number };
+  assert.equal(stats.skipped, 5); assert.equal(stats.sent, 2);
+  for (const [folder, message] of [["empty", /belum ada file Google Docs/], ["twoDocs", /lebih dari satu file Google Docs/], ["noSep", /garis pemisah/],
+    ["noAuthor", /Penulis/], ["noImage", /tidak-ada\.webp/]] as const) {
+    assert.ok(articles.logs.some(line => line.includes(`Artikel ${folder}`) && message.test(line)), folder);
+  }
   const batch = validateArticleBatch(articles.requests[0].body);
-  const [first, second] = batch.items.map(item => { assert.ok(item.ok, JSON.stringify(item)); return item.value; });
-  assert.deepEqual(plain(first.content), {
-    schemaVersion: 1, title: "Program Kerja", summary: "Singkat", category: "Berita", ministry: "Kominfo",
-    authors: ["Ani", "Budi", "Cici"], coverImage: { driveFileId: "1CoverFileId", alt: "Foto tim" }, body: "## Heading\n\nIsi.",
-  });
-  assert.equal(first.submitterEmail, "writer@its.ac.id");
-  assert.equal(second.content.title, "Tanpa sampul"); assert.equal(second.content.coverImage, null);
-  assert.equal(second.submitterEmail, null, "an invalid email is not sent");
-  assert.equal(articles.properties.get("state:articles:since"), String(Date.parse("2026-11-16T04:00:00.000Z")));
+  const byId = Object.fromEntries(batch.items.map(item => [item.ok ? item.value.articleId : item.id, item]));
+  assert.equal(byId.bigImage.ok, false);
+  assert.equal(!byId.bigImage.ok && byId.bigImage.reason, "INVALID_IMAGES_SIZE", "images over 500 KB are refused by the backend");
+  assert.ok(byId.cover.ok);
+  assert.equal(byId.cover.ok && byId.cover.value.content.coverImage?.driveFileId, "c2", "a file named cover.webp is the cover");
 
-  articles.setReply(() => ({ throws: "DNS error" }));
-  articles.call("syncArticles");
-  assert.equal((queries[1] as Date).toISOString(), "2026-11-16T03:50:00.000Z", "re-reads with a 10-minute overlap");
-  assert.equal(articles.properties.get("state:articles:since"), String(Date.parse("2026-11-16T04:00:00.000Z")));
-  assert.throws(() => connector({ properties: { KMITS_FORM_ID: FORM, KMITS_FORM_FIELDS: "{\"heading\":\"x\"}" }, form: { getResponses: () => [] } }).call("syncArticles"), /unknown field "heading"/);
+  const broken = connector({ properties: { KMITS_ARTICLES_FOLDER_ID: ARTICLES_ROOT }, folders: { [ARTICLES_ROOT]: new Error("Drive quota exceeded") } });
+  assert.match((broken.call("syncArticles") as { error: string }).error, /quota/);
 });
 
 // ---- Setup functions --------------------------------------------------------------
@@ -342,36 +401,41 @@ function fakeScriptApp() {
 
 test("installTriggers schedules only configured connectors and removeTriggers keeps other triggers", () => {
   const all = fakeScriptApp();
-  const full = connector({ properties: { KMITS_ARCHIVE_STREAMS: JSON.stringify([STREAM]), KMITS_CALENDAR_ID: CALENDAR, KMITS_FORM_ID: FORM }, services: { ScriptApp: all.ScriptApp } });
+  const full = connector({ properties: { ...ARCHIVE_PROPS, KMITS_CALENDAR_ID: CALENDAR, KMITS_ARTICLES_FOLDER_ID: ARTICLES_ROOT }, services: { ScriptApp: all.ScriptApp } });
   full.call("installTriggers");
   full.call("installTriggers");
   assert.deepEqual(all.triggers.map(t => `${t.handler}: ${t.kind}`), [
     "someoneElsesJob: time", "syncArchive: every 5 minutes", "syncTimeline: every 15 minutes", "syncTimeline: calendar change",
-    "syncArticles: form submit", "syncArticles: every 1 hours",
+    "syncArticles: every 15 minutes",
   ], "reinstalling does not duplicate");
   full.call("removeTriggers");
   assert.deepEqual(all.triggers.map(t => t.handler), ["someoneElsesJob"]);
 
   const archiveOnly = fakeScriptApp();
-  connector({ properties: { KMITS_ARCHIVE_STREAMS: JSON.stringify([STREAM]) }, services: { ScriptApp: archiveOnly.ScriptApp } }).call("installTriggers");
+  connector({ properties: ARCHIVE_PROPS, services: { ScriptApp: archiveOnly.ScriptApp } }).call("installTriggers");
   assert.deepEqual(archiveOnly.triggers.map(t => t.handler), ["someoneElsesJob", "syncArchive"]);
 });
 
-test("checkSetup reports each source and names missing form questions", () => {
+test("checkSetup reports each source, the knowledge sheet and the articles folder", () => {
   const setup = connector({
-    properties: { KMITS_ARCHIVE_STREAMS: JSON.stringify([STREAM, { streamId: "policy", folderId: "notAFolder" }]), KMITS_CALENDAR_ID: CALENDAR, KMITS_FORM_ID: FORM },
-    form: { getTitle: () => "Artikel KM ITS", getItems: () => ["Judul", "Ringkasan"].map(title => ({ getTitle: () => title })) },
+    properties: { ...ARCHIVE_PROPS, KMITS_ARCHIVE_STREAMS: JSON.stringify([STREAM, { streamId: "policy", folderId: "notAFolder", sheetId: "noSheet" }]), KMITS_CALENDAR_ID: CALENDAR, KMITS_ARTICLES_FOLDER_ID: ARTICLES_ROOT },
+    sheets: { sheetK: sheetRows(["1", "a", "A", "ristek", ""]) },
     services: {
-      Drive: { Files: { get: (id: string) => id === "folderA" ? { id, name: "Keuangan", mimeType: "application/vnd.google-apps.folder" } : { id, name: "x.pdf", mimeType: "application/pdf" } } },
+      Drive: { Files: {
+        get: (id: string) => ["folderK", ARTICLES_ROOT].includes(id) ? { id, name: id === "folderK" ? "Keuangan" : "SOP ARTIKEL", mimeType: "application/vnd.google-apps.folder" } : { id, name: "x.pdf", mimeType: "application/pdf" },
+        list: () => ({ files: [{ id: "a1" }, { id: "a2" }] }),
+      } },
       Calendar: { Calendars: { get: () => ({ summary: "Agenda KM ITS", timeZone: "Asia/Jakarta" }) } },
     },
   });
   setup.setReply(() => ({ status: 200 }));
   const lines = setup.call("checkSetup") as string[];
-  assert.deepEqual(lines.map(line => line.slice(0, 4)), ["OK  ", "OK  ", "OK  ", "FAIL", "OK  ", "FAIL"]);
+  assert.deepEqual(lines.map(line => line.slice(0, 4)), ["OK  ", "OK  ", "OK  ", "OK  ", "FAIL", "FAIL", "OK  ", "OK  "]);
   assert.match(lines[2], /"Keuangan"/);
-  assert.match(lines[3], /notAFolder is not a folder/);
-  assert.match(lines[4], /Agenda KM ITS/);
-  assert.match(lines[5], /no question for: body/);
+  assert.match(lines[3], /1 rows/);
+  assert.match(lines[4], /notAFolder is not a folder/);
+  assert.match(lines[5], /Spreadsheet not found/);
+  assert.match(lines[6], /Agenda KM ITS/);
+  assert.match(lines[7], /"SOP ARTIKEL" \(2 article folders\)/);
   assert.match((connector({ properties: { KMITS_BACKEND_URL: "" } }).call("checkSetup") as string[])[0], /^FAIL Script Properties/);
 });

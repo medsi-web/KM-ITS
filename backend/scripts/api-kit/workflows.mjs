@@ -120,8 +120,8 @@ const timelineSteps = [
 
 // ---- Articles ----------------------------------------------------------------
 
-const submissionFixture = (submittedAt, title) => ({ responseId: "http-response", submittedAt, submitterEmail: "contributor@example.com", article: { schemaVersion: 1, title, summary: "Fixture summary", category: "News", ministry: "Test ministry", authors: ["Contributor"], coverImage: { driveFileId: "cover-image-id", alt: "Cover" }, body: "## Fixture\n\nArticle body." } });
-const articleBatch = (...submissions) => ({ protocolVersion: 1, formId: "{{formId}}", submissions });
+const submissionFixture = (sourceUpdatedAt, title) => ({ articleId: "http-response", sourceUpdatedAt, editorEmail: "contributor@example.com", article: { schemaVersion: 1, title, summary: "Fixture summary", category: "News", ministry: "Test ministry", authors: ["Contributor"], coverImage: { driveFileId: "cover-image-id", alt: "Cover" }, body: "## Fixture\n\nArticle body." } });
+const articleBatch = (...articles) => ({ protocolVersion: 1, folderId: "{{articleFolderId}}", articles });
 const articleAdmin = "/api/admin/articles/{{articleId}}";
 const articlePublic = "/api/articles/{{articleId}}";
 const captureRevision = 'pm.environment.set("articleRevision", String(pm.response.json().data.revision));';
@@ -129,13 +129,13 @@ const articleTitle = title => [`pm.test("Title", () => pm.expect(pm.response.jso
 const articleSteps = [
   item("Sync submission", "POST", "/api/internal/sync/articles", articleBatch(submissionFixture("2026-01-01T00:00:00.000Z", "First title")), 200, outcomes(["applied"]), integration),
   item("Retried submission is unchanged", "POST", "/api/internal/sync/articles", articleBatch(submissionFixture("2026-01-01T00:00:00.000Z", "First title")), 200, outcomes(["unchanged"]), integration),
-  item("Unregistered form is rejected", "POST", "/api/internal/sync/articles", { ...articleBatch(submissionFixture("2026-01-01T00:00:00.000Z", "x")), formId: "other-form" }, 422, [assertCode("INVALID_ARTICLE_BATCH")], integration),
+  item("Unregistered folder is rejected", "POST", "/api/internal/sync/articles", { ...articleBatch(submissionFixture("2026-01-01T00:00:00.000Z", "x")), folderId: "other-folder" }, 422, [assertCode("INVALID_ARTICLE_BATCH")], integration),
   item("Submission is not public", "GET", "/api/articles", undefined, 200, total(0), anonymous),
   item("Review queue", "GET", "/api/admin/articles?published=false", undefined, 200, [...total(1), 'const d = pm.response.json().data.items[0]; pm.environment.set("articleId", d.id); pm.environment.set("articleRevision", String(d.revision));']),
-  item("Admin article detail", "GET", articleAdmin, undefined, 200, ['pm.test("Draft equals source", () => { const d = pm.response.json().data; pm.expect(d.draft.content.title).to.eql(d.source.title); pm.expect(d.submitterEmail).to.eql("contributor@example.com"); });']),
+  item("Admin article detail", "GET", articleAdmin, undefined, 200, ['pm.test("Draft equals source", () => { const d = pm.response.json().data; pm.expect(d.draft.content.title).to.eql(d.source.title); pm.expect(d.editorEmail).to.eql("contributor@example.com"); });']),
   item("Stale revision cannot publish", "POST", `${articleAdmin}/publish`, { revision: 99 }, 409, [assertCode("ARTICLE_CHANGED")]),
   item("Publish reviewed revision", "POST", `${articleAdmin}/publish`, '{"revision":{{articleRevision}}}', 200, ['pm.test("Published", () => pm.expect(pm.response.json().data.isPublished).to.eql(true));']),
-  item("Public article list", "GET", "/api/articles", undefined, 200, [...total(1), 'pm.test("List omits body and email", () => { const a = pm.response.json().data.items[0]; pm.expect(a).not.to.have.property("body"); pm.expect(a).not.to.have.property("submitterEmail"); });'], anonymous),
+  item("Public article list", "GET", "/api/articles", undefined, 200, [...total(1), 'pm.test("List omits body and email", () => { const a = pm.response.json().data.items[0]; pm.expect(a).not.to.have.property("body"); pm.expect(a).not.to.have.property("editorEmail"); });'], anonymous),
   item("Public article detail", "GET", articlePublic, undefined, 200, [...articleTitle("First title"), 'pm.test("Body", () => pm.expect(pm.response.json().data.body).to.include("Article body"));'], anonymous),
   item("Contributor update", "POST", "/api/internal/sync/articles", articleBatch(submissionFixture("2026-01-02T00:00:00.000Z", "Contributor update")), 200, outcomes(["applied"]), integration),
   item("Public copy unchanged", "GET", articlePublic, undefined, 200, articleTitle("First title"), anonymous),
@@ -146,7 +146,7 @@ const articleSteps = [
   item("Public shows edited copy", "GET", articlePublic, undefined, 200, articleTitle("Admin edited title"), anonymous),
   item("Unpublish article", "POST", `${articleAdmin}/unpublish`, {}, 200, ['pm.test("Hidden", () => pm.expect(pm.response.json().data.isPublished).to.eql(false));']),
   item("Unpublished article is 404", "GET", articlePublic, undefined, 404, [], anonymous),
-  item("Article sync logs", "GET", "/api/admin/sync-logs?source=articles&responseId=http-response", undefined, 200, total(3)),
+  item("Article sync logs", "GET", "/api/admin/sync-logs?source=articles&articleId=http-response", undefined, 200, total(3)),
 ];
 
 // ---- Collections ---------------------------------------------------------------
@@ -174,7 +174,7 @@ export const timelineWorkflow = {
 };
 
 export const articlesWorkflow = {
-  info: { ...authInfo, name: "KM ITS - Articles Workflow", description: "Local temporary database only. Requires a ready super-admin, the ingestion secret and formId equal to ARTICLE_FORM_ID. Exercises unpublished ingestion, revision-checked publish, draft editing, source updates and unpublish. Use a fresh database for each run." },
+  info: { ...authInfo, name: "KM ITS - Articles Workflow", description: "Local temporary database only. Requires a ready super-admin, the ingestion secret and articleFolderId equal to ARTICLE_FOLDER_ID. Exercises unpublished ingestion, revision-checked publish, draft editing, source updates and unpublish. Use a fresh database for each run." },
   event: workflowEvents,
   item: [ownerLogin("Login article reviewer"), ...articleSteps, ...ownerLogout],
 };

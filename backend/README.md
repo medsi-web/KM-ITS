@@ -16,7 +16,7 @@ The inventory contains **39 HTTP operations, all implemented**.
   link, order, hidden) with public list/detail and admin CRUD. See [docs/knowledge.md](../docs/knowledge.md).
 - Timeline: Google Calendar event batch sync, public list/detail with window and
   status filters, admin list/detail and manual hiding.
-- Articles: Google Form submission batch sync, admin review queue, draft editing,
+- Articles: Google Docs article folders in Drive (SOP ARTIKEL) synced in batches, admin review queue, draft editing,
   revision-checked publish and unpublish, public list/detail.
 - Sync logs for archives, events and articles through one admin endpoint.
 
@@ -51,7 +51,7 @@ pnpm dev
 ```
 
 `pnpm timeline:setup` needs `timeline.calendarId` and `pnpm articles:setup` needs
-`articles.formId`; both exit with a `*_NOT_CONFIGURED` code until set. Until a
+`articles.folderId`; both exit with a `*_NOT_CONFIGURED` code until set. Until a
 feature's setup has run, its routes return `503 *_NOT_INITIALIZED`.
 `pnpm archives:setup` exits with `ARCHIVE_SOURCES_NOT_CONFIGURED` until
 `archive.sources` lists at least one registered folder. This is intended:
@@ -167,8 +167,9 @@ show an event with `PATCH /api/admin/events/{id}`; hiding survives source update
 
 ## Articles
 
-Specified in [docs/articles.md](../docs/articles.md). One Google Form is
-registered through `ARTICLE_FORM_ID`. Submissions arrive unpublished and keep
+Specified in [docs/articles.md](../docs/articles.md). One Drive folder (SOP ARTIKEL)
+is registered through `articles.folderId`; each subfolder is one article (a Google
+Docs file plus up to 3 `.webp` images). Submissions arrive unpublished and keep
 three versions: source, draft and published. Source updates refresh an unedited
 draft or flag an edited one, and never change the published copy. Admins edit the
 draft, reset it to the source, publish and unpublish. PATCH and publish require
@@ -200,13 +201,16 @@ with `503 CONFIGURATION_INVALID`. Restart the server after changing either sourc
 | `app.maxJsonBytes` | `API_MAX_JSON_BYTES` | 262144 | 1024–16777216 | Largest JSON request body |
 | `database.name` | `MONGODB_DATABASE` | required | | MongoDB database name |
 | `auth.bootstrapSuperAdminUsername` | `BOOTSTRAP_SUPER_ADMIN_USERNAME` | empty | 3–64 characters | First super admin only |
-| `archive.sources` | `ARCHIVE_SOURCE_CONFIG` | `[]` (Archive off) | array | Registered Archive folders `{streamId, ministryId, folderId}` |
+| `archive.sources` | `ARCHIVE_SOURCE_CONFIG` | `[]` (Archive off) | array | Scanned Archive folders `{streamId, folderId}` (normally KUMPULAN KNOWLEDGE) |
+| `archive.ministries` | `ARCHIVE_MINISTRIES` | `[]` (Archive off) | array | Ministries `{ministryId, name}`; `name` matches the LIST KNOWLEDGE `Kementrian` column |
 | `archive.driveServiceAccountEmail` | `DRIVE_SERVICE_ACCOUNT_EMAIL` | empty | | Archive PDF reader identity |
 | `timeline.calendarId` | `EVENT_CALENDAR_ID` | required for Timeline | | Shared Google Calendar ID |
 | `timeline.syncMaxItems` | `EVENT_SYNC_MAX_ITEMS` | 50 | 1–500 | Events per sync request |
 | `timeline.descriptionMaxChars` | `EVENT_DESCRIPTION_MAX_CHARS` | 8000 | 1–100000 | Event description length |
 | `timeline.pageDefaultLimit`, `timeline.pageMaxLimit` | `EVENT_PAGE_DEFAULT_LIMIT`, `EVENT_PAGE_MAX_LIMIT` | 50, 200 | 1–1000 | Event list page size |
-| `articles.formId` | `ARTICLE_FORM_ID` | required for Articles | | Google Form ID |
+| `articles.folderId` | `ARTICLE_FOLDER_ID` | required for Articles | | Drive folder holding the article folders (SOP ARTIKEL) |
+| `articles.imageMaxCount` | `ARTICLE_IMAGE_MAX_COUNT` | 3 | 0–20 | Images per article |
+| `articles.imageMaxBytes` | `ARTICLE_IMAGE_MAX_BYTES` | 512000 | 1024–10485760 | Bytes per image (500 KB) |
 | `articles.syncMaxItems` | `ARTICLE_SYNC_MAX_ITEMS` | 20 | 1–500 | Submissions per sync request |
 | `articles.summaryMaxChars` | `ARTICLE_SUMMARY_MAX_CHARS` | 1000 | 1–100000 | Article summary length |
 | `articles.bodyMaxChars` | `ARTICLE_BODY_MAX_CHARS` | 50000 | 1–1000000 | Markdown body length |
@@ -222,7 +226,7 @@ Secrets, environment only:
 | `DRIVE_SERVICE_ACCOUNT_PRIVATE_KEY`, `DRIVE_PUBLIC_API_KEY` | Archive PDF verification |
 
 Raise `API_MAX_JSON_BYTES` together with `ARTICLE_BODY_MAX_CHARS` or the batch
-sizes, otherwise large batches are rejected with 413. Changing a calendar or form
+sizes, otherwise large batches are rejected with 413. Changing a calendar or articles folder
 ID points the backend at a new source; existing records stay and keep their own
 source identity.
 
@@ -270,4 +274,4 @@ Domain logic stays in `backend/src`; thin HTTP adapters stay in
 `frontend/src/app/api`. Only server code imports `@kmits/backend`. The MongoDB
 connection pool is reused per process. Remaining work: deploying the Apps Script
 connectors, frontend integration of the admin pages, and operator verification
-against real Drive, Calendar and Form resources.
+against real Drive, Sheets and Calendar resources.

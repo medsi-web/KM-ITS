@@ -101,6 +101,22 @@ test("concurrent first deliveries and cross-source claims never fork identity", 
   assert.deepEqual(results.map(result => result.outcome).sort(), ["applied", "duplicate", "duplicate"]);
   const store = archiveCollections(await getDatabase());
   assert.equal(await store.archives.countDocuments({ externalSubmissionId: "concurrent" }), 1);
-  process.env.ARCHIVE_SOURCE_CONFIG = JSON.stringify([{ streamId: "stream", ministryId: "ministry", folderId: "folder" }, { streamId: "other", ministryId: "other", folderId: "other" }]);
+  process.env.ARCHIVE_SOURCE_CONFIG = JSON.stringify([{ streamId: "stream", folderId: "folder" }, { streamId: "other", folderId: "other" }]);
   assert.equal((await ingestArchive({ ...input, streamId: "other", folderId: "other", pdf: { ...input.pdf, folderId: "other" } })).outcome, "conflict");
+  process.env.ARCHIVE_SOURCE_CONFIG = JSON.stringify([{ streamId: "stream", folderId: "folder" }]);
+});
+
+test("the sheet row owns the ministry: a later row edit moves the document", async () => {
+  const store = archiveCollections(await getDatabase());
+  const first = observation("500", "moving-doc");
+  assert.equal((await ingestArchive(first)).outcome, "applied");
+  assert.equal((await store.archives.findOne({ externalSubmissionId: "moving-doc" }))!.ministryId, "ministry");
+  const moved = observation("501", "moving-doc");
+  moved.metadata.ministryId = "other";
+  assert.equal((await ingestArchive(moved)).outcome, "applied");
+  assert.equal((await store.archives.findOne({ externalSubmissionId: "moving-doc" }))!.ministryId, "other");
+  const { metadata: _m, pdf: _p, ...missing } = observation("502", "moving-doc");
+  void _m; void _p;
+  await ingestArchive({ ...missing, observation: "MISSING", metadataDriveVersion: null });
+  assert.equal((await store.archives.findOne({ externalSubmissionId: "moving-doc" }))!.ministryId, "other", "an observation without metadata keeps the ministry");
 });

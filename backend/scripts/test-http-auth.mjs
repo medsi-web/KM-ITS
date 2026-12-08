@@ -35,12 +35,15 @@ try {
   const password = randomBytes(32).toString("base64url");
   const ingestionSecret = randomBytes(32).toString("base64url");
   const calendarId = "http-test-calendar@group.calendar.google.com";
-  const formId = "http-test-form";
+  const articleFolderId = "http-test-articles";
   const env = {
     ...process.env, MONGODB_URI: replica.getUri(), MONGODB_DATABASE: "kmits_http_local_test", APP_ORIGIN: origin,
+    // Never read the developer's kmits.config(.local).json.
+    KMITS_CONFIG_PATH: fileURLToPath(new URL("../tests/fixtures/empty.config.json", import.meta.url)),
     APPS_SCRIPT_INGESTION_SECRET_SHA256: ingestionSecretHash(ingestionSecret),
-    ARCHIVE_SOURCE_CONFIG: JSON.stringify([{ streamId: "http-test-stream", folderId: "http-folder", ministryId: "http-ministry" }]),
-    EVENT_CALENDAR_ID: calendarId, ARTICLE_FORM_ID: formId,
+    ARCHIVE_SOURCE_CONFIG: JSON.stringify([{ streamId: "http-test-stream", folderId: "http-folder" }]),
+    ARCHIVE_MINISTRIES: JSON.stringify([{ ministryId: "http-ministry", name: "HTTP Ministry" }]),
+    EVENT_CALENDAR_ID: calendarId, ARTICLE_FOLDER_ID: articleFolderId,
     DRIVE_SERVICE_ACCOUNT_EMAIL: "", DRIVE_SERVICE_ACCOUNT_PRIVATE_KEY: "", DRIVE_PUBLIC_API_KEY: "",
     BOOTSTRAP_SUPER_ADMIN_USERNAME: "", BOOTSTRAP_SUPER_ADMIN_PASSWORD_HASH: "",
   };
@@ -87,7 +90,7 @@ try {
     baseUrl: origin, username: "http-owner", password, newPassword: randomBytes(32).toString("base64url"), ingestionSecret,
   });
   const timeline = await runCollection("Timeline.postman_collection.json", { baseUrl: origin, username: "http-owner", password, ingestionSecret, calendarId });
-  const articles = await runCollection("Articles.postman_collection.json", { baseUrl: origin, username: "http-owner", password, ingestionSecret, formId });
+  const articles = await runCollection("Articles.postman_collection.json", { baseUrl: origin, username: "http-owner", password, ingestionSecret, articleFolderId });
   assert.equal((await store.accounts.findOne({ username: "http-admin" }))?.active, false);
   assert.equal(await store.sessions.countDocuments({}), 0);
   const archives = archiveCollections(database);

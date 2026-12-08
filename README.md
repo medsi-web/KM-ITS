@@ -6,7 +6,7 @@ A pnpm workspace with one Next.js application in `frontend/` and a server-only
 The API inventory contains **39 operations, all implemented**: system health,
 local username/password admin access, account management, Archive ingestion and
 publication, Knowledge groups, Timeline (Google Calendar) event sync and
-visibility, Article (Google Form) review and publication, and per-source sync
+visibility, Article (Google Docs folders in Drive) review and publication, and per-source sync
 logs. Frontend pages are maintained separately; this backend work changes only
 the HTTP adapters under the frontend package. The Apps Script connectors live in
 [backend/apps-script](backend/apps-script/README.md).
@@ -65,7 +65,7 @@ follow the [authentication migration guide](backend/src/modules/auth/README.md)
 and use `pnpm auth:migrate` with its documented mapping and confirmation arguments.
 No default account exists.
 
-Timeline needs `EVENT_CALENDAR_ID` and Articles need `ARTICLE_FORM_ID`; each
+Timeline needs `timeline.calendarId` and Articles need `articles.folderId`; each
 setup command fails until its source ID is set. Batch sizes, text limits, page
 sizes and the request body limit are optional environment settings documented in
 `frontend/.env.example` and the [backend README](backend/README.md#configuration).

@@ -22,11 +22,8 @@ before(async () => {
   process.env.MONGODB_URI = replica.getUri();
   process.env.MONGODB_DATABASE = "knowledge_test";
   process.env.APP_ORIGIN = ORIGIN;
-  process.env.ARCHIVE_SOURCE_CONFIG = JSON.stringify([
-    { streamId: "finance", ministryId: "finance", folderId: "folder-finance" },
-    { streamId: "policy", ministryId: "policy", folderId: "folder-policy" },
-    { streamId: "policy-2", ministryId: "policy", folderId: "folder-policy-2" },
-  ]);
+  process.env.ARCHIVE_SOURCE_CONFIG = JSON.stringify([{ streamId: "knowledge", folderId: "folder-knowledge" }]);
+  process.env.ARCHIVE_MINISTRIES = JSON.stringify([{ ministryId: "finance", name: "Keuangan" }, { ministryId: "policy", name: "Kebijakan" }]);
   const db = await getDatabase();
   await initializeAuth(db);
   await initializeArchives(db);
@@ -65,7 +62,7 @@ async function document(ministryId: string, updatedAt: Date, visible = true) {
   const record: ArchiveRecord = {
     _id: randomUUID(), externalSubmissionId: randomUUID(), ministryId, sourceFolderId: `folder-${ministryId}`, streamId: ministryId,
     metadataDriveVersion: "1", scanSequence: "1", sourceState: visible ? "VALID" : "MISSING", suppressionReason: null, manualHidden: false, generation: 1,
-    snapshot: { metadata: { schemaVersion: 1, driveFileId: "pdf", title: "Doc", description: "", category: "", year: null, authors: [] },
+    snapshot: { metadata: { schemaVersion: 1, driveFileId: "pdf", ministryId, title: "Doc", description: "", category: "", year: null, authors: [] },
       pdf: { driveFileId: "pdf", mimeType: "application/pdf", sha256: "a".repeat(64), publicReadable: true }, fingerprint: "f" },
     lastSourceCheckedAt: updatedAt, lastReceivedAt: updatedAt, createdAt: updatedAt, updatedAt,
   };
@@ -115,7 +112,7 @@ test("admins create, edit, hide and delete groups with CSRF, revisions, uniquene
   assert.equal(hidden.hidden, true);
   const adminList = await json<{ items: Admin[]; total: number; unassignedMinistries: string[] }>(await knowledgeAdminList(call("GET", "/api/admin/knowledge-groups")));
   assert.equal(adminList.total, 1, "hidden groups stay visible to admins");
-  assert.deepEqual(adminList.unassignedMinistries, ["policy"], "ministries are listed once even with several folders");
+  assert.deepEqual(adminList.unassignedMinistries, ["policy"], "registered ministries without a group");
 
   assert.equal((await knowledgeDelete(call("DELETE", path, undefined, tokens.admin, false))).status, 403);
   assert.deepEqual(await json(await knowledgeDelete(call("DELETE", path))), { id: created.id, deleted: true });

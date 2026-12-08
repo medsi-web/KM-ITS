@@ -1,5 +1,5 @@
 import { ApiError } from "../../lib/http.ts";
-import { archiveSources } from "../archives/sources.ts";
+import { archiveMinistries } from "../archives/sources.ts";
 import type { KnowledgeGroup } from "./store.ts";
 
 export type GroupFields = Pick<KnowledgeGroup, "slug" | "ministryId" | "name" | "title" | "description" | "driveUrl" | "order" | "hidden">;
@@ -39,8 +39,8 @@ function driveUrl(value: unknown): string {
 }
 
 function ministry(value: unknown): string {
-  if (typeof value !== "string" || !archiveSources().some(source => source.ministryId === value)) {
-    invalid("ministryId", "must be a ministryId registered in archive.sources");
+  if (typeof value !== "string" || !archiveMinistries().some(ministry => ministry.ministryId === value)) {
+    invalid("ministryId", "must be a ministryId registered in archive.ministries");
   }
   return value;
 }

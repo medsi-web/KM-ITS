@@ -33,7 +33,7 @@ export const syncEvents = ingestionHandler("sync.events", logRejectedEventBatch,
 const LOG_SOURCES = {
   archives: { filters: ["streamId", "externalSubmissionId"], page: archiveSyncLogPage },
   events: { filters: ["eventId"], page: eventSyncLogPage },
-  articles: { filters: ["responseId"], page: articleSyncLogPage },
+  articles: { filters: ["articleId"], page: articleSyncLogPage },
 } as const;
 type LogSource = keyof typeof LOG_SOURCES;
 

@@ -9,7 +9,7 @@ import { articleCollections, initializeArticles } from "../src/modules/articles/
 import { authCollections, initializeAuth } from "../src/modules/auth/store.ts";
 import { syncLogs } from "../src/modules/sync/handlers.ts";
 import { adminRequest, adminSessions, data, ORIGIN } from "./fixtures/admin.ts";
-import { articleBatch, FORM, submission } from "./fixtures/articles.ts";
+import { articleBatch, FOLDER, submission } from "./fixtures/articles.ts";
 
 let replica: MongoMemoryReplSet;
 let tokens: { admin: string; superAdmin: string };
@@ -23,13 +23,13 @@ before(async () => {
   process.env.MONGODB_URI = replica.getUri();
   process.env.MONGODB_DATABASE = "articles_api_test";
   process.env.APP_ORIGIN = ORIGIN;
-  process.env.ARTICLE_FORM_ID = FORM;
+  process.env.ARTICLE_FOLDER_ID = FOLDER;
   const database = await getDatabase();
   await initializeAuth(database);
   await initializeArticles(database);
   tokens = await adminSessions(database);
   await ingestArticles(articleBatch(submission("r1")));
-  id = (await articleCollections(database).articles.findOne({ responseId: "r1" }))!._id;
+  id = (await articleCollections(database).articles.findOne({ articleId: "r1" }))!._id;
 });
 after(async () => { await (await getMongoClient()).close(); await replica?.stop(); });
 
@@ -40,7 +40,7 @@ const publicDetail = (articleId = id) => articlesDetail(new Request(`${ORIGIN}/a
 const edit = (body: unknown, token = tokens.admin) => articlesUpdate(adminRequest(path(), { token, method: "PATCH", body }));
 const publish = (revision: number, token = tokens.admin) => articlesPublish(adminRequest(`${path()}/publish`, { token, method: "POST", body: { revision } }));
 
-test("submissions are never public before an admin publishes them", async () => {
+test("articles are never public before an admin publishes them", async () => {
   assert.equal((await publicList()).total, 0);
   assert.equal((await publicDetail()).status, 404);
   const queue = await data<{ items: { id: string; isPublished: boolean }[]; total: number }>(await articlesAdminList(adminRequest("/api/admin/articles?published=false", { token: tokens.admin })));
@@ -73,7 +73,7 @@ test("publish requires the reviewed revision and exposes only the published copy
   const list = await publicList();
   assert.equal(list.total, 1);
   assert.equal(list.items[0].title, "Ministry programme");
-  assert.ok(!("body" in list.items[0]) && !("submitterEmail" in list.items[0]));
+  assert.ok(!("body" in list.items[0]) && !("editorEmail" in list.items[0]));
   const article = await data<PublicArticle>(await publicDetail());
   assert.equal(article.body, "## Heading\n\nBody text.");
   assert.ok(!JSON.stringify(article).includes("contributor@example.com"));
@@ -143,9 +143,24 @@ test("public list pagination is configurable", async () => {
 });
 
 test("article sync logs are readable through the shared endpoint", async () => {
-  const response = await syncLogs(adminRequest("/api/admin/sync-logs?source=articles&responseId=r1", { token: tokens.admin }));
-  const logs = await data<{ source: string; items: { responseId: string }[]; total: number }>(response);
+  const response = await syncLogs(adminRequest("/api/admin/sync-logs?source=articles&articleId=r1", { token: tokens.admin }));
+  const logs = await data<{ source: string; items: { articleId: string }[]; total: number }>(response);
   assert.equal(logs.source, "articles");
   assert.equal(logs.total, 3);
   assert.equal((await syncLogs(adminRequest("/api/admin/sync-logs?source=articles&eventId=x", { token: tokens.admin }))).status, 400);
+});
+
+test("published image references become Drive thumbnail URLs; the draft keeps image:<id>", async () => {
+  const images = [{ driveFileId: "img_1", name: "foto.webp", mimeType: "image/webp", size: 1000 }];
+  await ingestArticles(articleBatch(submission("with-images", "2026-11-20T00:00:00Z", {
+    coverImage: { driveFileId: "img_1", alt: "" }, images, body: "Awal\n\n![Foto kegiatan](image:img_1)\n\nAkhir.",
+  })));
+  const database = await getDatabase();
+  const record = (await articleCollections(database).articles.findOne({ articleId: "with-images" }))!;
+  assert.match(record.draft.content.body, /\(image:img_1\)/);
+  const published = await articlesPublish(adminRequest(`/api/admin/articles/${record._id}/publish`, { token: tokens.admin, method: "POST", body: { revision: 1 } }));
+  assert.equal(published.status, 200);
+  const article = await data<PublicArticle & { images: { driveFileId: string; url: string }[] }>(await publicDetail(record._id));
+  assert.equal(article.body, "Awal\n\n![Foto kegiatan](https://drive.google.com/thumbnail?id=img_1&sz=w1600)\n\nAkhir.");
+  assert.deepEqual(article.images, [{ driveFileId: "img_1", url: "https://drive.google.com/thumbnail?id=img_1&sz=w1600" }]);
 });

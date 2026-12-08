@@ -20,13 +20,13 @@ function flags(record: ArticleRecord) {
 }
 
 function adminSummary(record: ArticleRecord) {
-  return { id: record._id, responseId: record.responseId, title: record.draft.content.title, ministry: record.draft.content.ministry,
-    ...flags(record), submittedAt: record.submittedAt, firstPublishedAt: record.firstPublishedAt, updatedAt: record.updatedAt };
+  return { id: record._id, articleId: record.articleId, title: record.draft.content.title, ministry: record.draft.content.ministry,
+    ...flags(record), sourceUpdatedAt: record.sourceUpdatedAt, firstPublishedAt: record.firstPublishedAt, updatedAt: record.updatedAt };
 }
 
 export function adminArticle(record: ArticleRecord) {
   return {
-    id: record._id, formId: record.formId, responseId: record.responseId, submittedAt: record.submittedAt, submitterEmail: record.submitterEmail,
+    id: record._id, folderId: record.folderId, articleId: record.articleId, sourceUpdatedAt: record.sourceUpdatedAt, editorEmail: record.editorEmail,
     source: record.source.content, draft: { content: record.draft.content, revision: record.draft.revision, editedBy: record.draft.editedBy, editedAt: record.draft.editedAt },
     published: record.published ? { content: record.published.content, publishedAt: record.published.publishedAt, publishedBy: record.published.publishedBy } : null,
     ...flags(record), firstPublishedAt: record.firstPublishedAt, lastReceivedAt: record.lastReceivedAt, createdAt: record.createdAt, updatedAt: record.updatedAt,
@@ -34,7 +34,7 @@ export function adminArticle(record: ArticleRecord) {
 }
 
 export function articleSyncLogView(log: ArticleSyncLog) {
-  return { id: log._id, formId: log.formId, responseId: log.responseId, submittedAt: log.submittedAt,
+  return { id: log._id, folderId: log.folderId, articleId: log.articleId, sourceUpdatedAt: log.sourceUpdatedAt,
     receivedAt: log.receivedAt, outcome: log.outcome, reason: log.reason ?? null };
 }
 
@@ -55,9 +55,9 @@ export const articlesAdminList = defineHandler("articles.adminList", async (requ
 export async function articleSyncLogPage(url: URL) {
   const settings = articleSettings();
   const page = readPagination(url, settings.pageDefaultLimit, settings.pageMaxLimit);
-  const responseId = filterValue(url, "responseId", 1024);
+  const articleId = filterValue(url, "articleId", 1024);
   const store = await getArticleStore();
-  return findPage(store.syncLogs, responseId ? { responseId } : {}, { receivedAt: -1, _id: -1 }, page, articleSyncLogView);
+  return findPage(store.syncLogs, articleId ? { articleId } : {}, { receivedAt: -1, _id: -1 }, page, articleSyncLogView);
 }
 
 export const articlesAdminDetail = defineHandler("articles.adminDetail", async (request) => {
@@ -65,7 +65,7 @@ export const articlesAdminDetail = defineHandler("articles.adminDetail", async (
   const store = await getArticleStore();
   const record = await store.articles.findOne({ _id: pathId(request) ?? "" });
   if (!record) throw notFound();
-  const lastSync = await store.syncLogs.findOne({ formId: record.formId, responseId: record.responseId }, { sort: { receivedAt: -1, _id: -1 } });
+  const lastSync = await store.syncLogs.findOne({ folderId: record.folderId, articleId: record.articleId }, { sort: { receivedAt: -1, _id: -1 } });
   return { ...adminArticle(record), lastSync: lastSync ? articleSyncLogView(lastSync) : null };
 });
 

@@ -11,8 +11,9 @@
     "bootstrapSuperAdminUsername": ""
   },
   "archive": {
-    "$comment": "One entry per ministry Drive folder: { \"streamId\": \"...\", \"ministryId\": \"...\", \"folderId\": \"...\" }. Never rename an existing streamId.",
+    "$comment": "sources: scanned folders { \"streamId\", \"folderId\" } (normally KUMPULAN KNOWLEDGE); never rename a streamId. ministries: { \"ministryId\", \"name\" } where name matches the LIST KNOWLEDGE Kementrian column.",
     "sources": [],
+    "ministries": [],
     "driveServiceAccountEmail": "kmits-drive-reader@kmits-backend-p6emhy.iam.gserviceaccount.com"
   },
   "timeline": {
@@ -23,7 +24,7 @@
     "pageMaxLimit": null
   },
   "articles": {
-    "formId": "",
+    "folderId": "",
     "syncMaxItems": null,
     "summaryMaxChars": null,
     "bodyMaxChars": null,

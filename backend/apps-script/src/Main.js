@@ -3,7 +3,7 @@
  * an underscore are internal and hidden from that menu.
  *
  *   checkSetup()       Validates Script Properties and access to the backend,
- *                      folders, calendar and form. Run this first.
+ *                      folders, sheet, calendar and articles folder. Run this first.
  *   installTriggers()  Creates the schedules below. Run once, as the account
  *                      that should own the automation.
  *   removeTriggers()   Deletes those schedules.
@@ -43,10 +43,9 @@ function installTriggers() {
       console.log('Calendar-change trigger not created (' + error.message + '); the 15-minute schedule still runs.');
     }
   }
-  if (config.formId) {
-    ScriptApp.newTrigger('syncArticles').forForm(config.formId).onFormSubmit().create();
-    ScriptApp.newTrigger('syncArticles').timeBased().everyHours(1).create();
-    created.push('syncArticles on form submit and every hour');
+  if (config.articlesFolderId) {
+    ScriptApp.newTrigger('syncArticles').timeBased().everyMinutes(15).create();
+    created.push('syncArticles every 15 minutes');
   }
   console.log('Triggers: ' + (created.join('; ') || 'none (no connector configured)'));
   return created;
@@ -84,6 +83,10 @@ function checkSetup() {
       if (folder.mimeType !== 'application/vnd.google-apps.folder') throw new Error(stream.folderId + ' is not a folder');
       return ' "' + folder.name + '"';
     });
+    check('Knowledge sheet ' + stream.streamId, function () {
+      var rows = archiveReadSheet_(stream.sheetId);
+      return ' (' + rows.length + ' rows)';
+    });
   });
   if (config.calendarId) {
     check('Calendar', function () {
@@ -91,18 +94,12 @@ function checkSetup() {
       return ' "' + calendar.summary + '" (' + calendar.timeZone + ')';
     });
   }
-  if (config.formId) {
-    check('Form', function () {
-      var form = FormApp.openById(config.formId);
-      var fields = articlesFieldMap_(config.formFields);
-      var mapped = {};
-      form.getItems().forEach(function (item) {
-        var field = fields[String(item.getTitle()).trim().toLowerCase()];
-        if (field) mapped[field] = true;
-      });
-      var missing = ['title', 'body'].filter(function (field) { return !mapped[field]; });
-      if (missing.length) throw new Error('"' + form.getTitle() + '" has no question for: ' + missing.join(', ') + '. Rename the questions or set KMITS_FORM_FIELDS.');
-      return ' "' + form.getTitle() + '" (fields: ' + Object.keys(mapped).join(', ') + ')';
+  if (config.articlesFolderId) {
+    check('Articles folder', function () {
+      var folder = Drive.Files.get(config.articlesFolderId, { fields: 'id, name, mimeType', supportsAllDrives: true });
+      if (folder.mimeType !== ARTICLES.FOLDER) throw new Error(config.articlesFolderId + ' is not a folder');
+      var count = articlesList_("'" + config.articlesFolderId + "' in parents and mimeType = '" + ARTICLES.FOLDER + "' and trashed = false", 'id').length;
+      return ' "' + folder.name + '" (' + count + ' article folders)';
     });
   }
   console.log(lines.join('\n'));
@@ -118,5 +115,5 @@ function resyncTimeline() {
 }
 
 function resyncArticles() {
-  kmitsStateDelete_('articles:since');
+  kmitsStateKeys_('articles:folder:').forEach(kmitsStateDelete_);
 }

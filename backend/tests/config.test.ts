@@ -74,13 +74,14 @@ function useConfig(content: unknown) {
 test("config file supplies non-secret settings and the environment overrides it", () => {
   const file = useConfig({
     $comment: "test", app: { origin: "https://kmits.example", maxJsonBytes: 2048 },
-    archive: { sources: [{ streamId: "s", ministryId: "m", folderId: "f" }], driveServiceAccountEmail: "" },
+    archive: { sources: [{ streamId: "s", folderId: "f" }], ministries: [{ ministryId: "m", name: "M" }], driveServiceAccountEmail: "" },
     timeline: { calendarId: "cal@group.calendar.google.com", syncMaxItems: null },
   });
   assert.equal(configFilePath(), file);
   assert.equal(setting("APP_ORIGIN"), "https://kmits.example");
   assert.equal(integerSetting("API_MAX_JSON_BYTES", 1, 1, 100000), 2048);
-  assert.deepEqual(JSON.parse(setting("ARCHIVE_SOURCE_CONFIG")!), [{ streamId: "s", ministryId: "m", folderId: "f" }]);
+  assert.deepEqual(JSON.parse(setting("ARCHIVE_SOURCE_CONFIG")!), [{ streamId: "s", folderId: "f" }]);
+  assert.deepEqual(JSON.parse(setting("ARCHIVE_MINISTRIES")!), [{ ministryId: "m", name: "M" }]);
   assert.equal(setting("DRIVE_SERVICE_ACCOUNT_EMAIL"), undefined, "empty string means unset");
   assert.equal(integerSetting("EVENT_SYNC_MAX_ITEMS", 50, 1, 500), 50, "null means default");
   process.env.APP_ORIGIN = "http://localhost:3001";

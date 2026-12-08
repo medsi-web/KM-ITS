@@ -4,7 +4,7 @@ import { ApiError, defineHandler, readJsonObject } from "../../lib/http.ts";
 import { readPagination } from "../../lib/pagination.ts";
 import { isDuplicateKey } from "../../lib/transaction.ts";
 import { pathId } from "../../lib/request.ts";
-import { archiveSources } from "../archives/sources.ts";
+import { archiveMinistries } from "../archives/sources.ts";
 import { assertCurrentActor, requireAdmin } from "../auth/session.ts";
 import { accessTransaction, actorRef, audit, getAuthStore } from "../auth/store.ts";
 import { groupStats, publicGroup, type GroupStats } from "./public.ts";
@@ -51,7 +51,7 @@ async function write(operation: () => Promise<unknown>): Promise<void> {
 }
 
 function registeredMinistries(): string[] {
-  try { return [...new Set(archiveSources().map(source => source.ministryId))]; } catch { return []; }
+  try { return archiveMinistries().map(ministry => ministry.ministryId); } catch { return []; }
 }
 
 export const knowledgeAdminList = defineHandler("knowledge.adminList", async (request) => {

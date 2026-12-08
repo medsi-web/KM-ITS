@@ -25,12 +25,12 @@ function kmitsConfig_() {
     backendUrl: get('KMITS_BACKEND_URL').replace(/\/+$/, ''),
     secret: get('KMITS_INGESTION_SECRET'),
     archiveStreams: json('KMITS_ARCHIVE_STREAMS', []),
+    ministries: json('KMITS_MINISTRIES', []),
     calendarId: get('KMITS_CALENDAR_ID'),
     timelineLookbackDays: Number(get('KMITS_TIMELINE_LOOKBACK_DAYS') || 365),
     timelineBatchSize: Number(get('KMITS_TIMELINE_BATCH_SIZE') || 50),
     timelineDescriptionMax: Number(get('KMITS_TIMELINE_DESCRIPTION_MAX') || 8000),
-    formId: get('KMITS_FORM_ID'),
-    formFields: json('KMITS_FORM_FIELDS', {}),
+    articlesFolderId: get('KMITS_ARTICLES_FOLDER_ID'),
     articlesBatchSize: Number(get('KMITS_ARTICLES_BATCH_SIZE') || 20),
   };
   if (!/^https:\/\/[^\s/]+/.test(config.backendUrl)) {
@@ -39,10 +39,14 @@ function kmitsConfig_() {
   if (config.secret.length < 32) throw new Error('KMITS_INGESTION_SECRET must contain the 32+ character secret from `pnpm integration:secret`.');
   if (!Array.isArray(config.archiveStreams)) throw new Error('KMITS_ARCHIVE_STREAMS must be a JSON array.');
   config.archiveStreams.forEach(function (stream) {
-    if (!stream || !kmitsIsId_(stream.streamId) || !kmitsIsId_(stream.folderId)) {
-      throw new Error('Each KMITS_ARCHIVE_STREAMS entry needs streamId and folderId, matching the backend archive.sources.');
+    if (!stream || !kmitsIsId_(stream.streamId) || !kmitsIsId_(stream.folderId) || !kmitsIsId_(stream.sheetId)) {
+      throw new Error('Each KMITS_ARCHIVE_STREAMS entry needs streamId, folderId (KUMPULAN KNOWLEDGE) and sheetId (LIST KNOWLEDGE).');
     }
   });
+  if (!Array.isArray(config.ministries) || config.ministries.some(function (m) { return !m || !kmitsIsId_(m.ministryId) || !String(m.name || '').trim(); })) {
+    throw new Error('KMITS_MINISTRIES must be a JSON array of {ministryId, name}, the same as archive.ministries.');
+  }
+  if (config.archiveStreams.length && !config.ministries.length) throw new Error('KMITS_MINISTRIES is required when KMITS_ARCHIVE_STREAMS is set.');
   return config;
 }
 

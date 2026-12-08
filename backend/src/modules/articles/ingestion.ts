@@ -15,17 +15,17 @@ export async function logRejectedArticleBatch(input: unknown, reason: string, re
   const store = await getArticleStore();
   try {
     await store.syncLogs.insertOne({
-      _id: randomUUID(), formId: rejectedSourceId(input, "formId"), responseId: null, submittedAt: null, receivedAt, outcome: "invalid", reason,
+      _id: randomUUID(), folderId: rejectedSourceId(input, "folderId"), articleId: null, sourceUpdatedAt: null, receivedAt, outcome: "invalid", reason,
     });
   } catch { throw storeUnavailable(); }
 }
 
 // A source update never touches the published copy. An unedited draft
 // follows the source; an admin-edited draft is kept and flagged instead.
-function nextRecord(current: ArticleRecord | null, formId: string, item: ArticleItem, receivedAt: Date): ArticleRecord {
+function nextRecord(current: ArticleRecord | null, folderId: string, item: ArticleItem, receivedAt: Date): ArticleRecord {
   const source = { content: item.content, fingerprint: item.fingerprint };
   const base = {
-    formId, responseId: item.responseId, submittedAt: item.submittedAt, submitterEmail: item.submitterEmail,
+    folderId, articleId: item.articleId, sourceUpdatedAt: item.sourceUpdatedAt, editorEmail: item.editorEmail,
     sourceFingerprint: item.itemFingerprint, source, lastReceivedAt: receivedAt, updatedAt: receivedAt,
   };
   if (!current) {
@@ -43,21 +43,21 @@ function nextRecord(current: ArticleRecord | null, formId: string, item: Article
   return { ...current, ...base, sourceUpdatePending: current.draft.fingerprint !== item.fingerprint };
 }
 
-async function applyItem(store: ArticleStore, formId: string, item: ArticleItem, receivedAt: Date): Promise<ItemOutcome> {
+async function applyItem(store: ArticleStore, folderId: string, item: ArticleItem, receivedAt: Date): Promise<ItemOutcome> {
   return sourceTransaction(async (session) => {
-    const current = await store.articles.findOne({ formId, responseId: item.responseId }, { session });
-    const stored = current && { at: current.submittedAt, fingerprint: current.sourceFingerprint };
-    const outcome = decideBySourceTime(stored, { at: item.submittedAt, fingerprint: item.itemFingerprint });
+    const current = await store.articles.findOne({ folderId, articleId: item.articleId }, { session });
+    const stored = current && { at: current.sourceUpdatedAt, fingerprint: current.sourceFingerprint };
+    const outcome = decideBySourceTime(stored, { at: item.sourceUpdatedAt, fingerprint: item.itemFingerprint });
     if (outcome === "applied") {
-      const next = nextRecord(current, formId, item, receivedAt);
+      const next = nextRecord(current, folderId, item, receivedAt);
       if (current) await store.articles.replaceOne({ _id: current._id }, next, { session });
       else await store.articles.insertOne(next, { session });
     } else if (current && outcome === "unchanged") {
       // Identical content with a newer timestamp only advances the watermark.
-      const submittedAt = item.submittedAt > current.submittedAt ? item.submittedAt : current.submittedAt;
-      await store.articles.updateOne({ _id: current._id }, { $set: { submittedAt, lastReceivedAt: receivedAt } }, { session });
+      const sourceUpdatedAt = item.sourceUpdatedAt > current.sourceUpdatedAt ? item.sourceUpdatedAt : current.sourceUpdatedAt;
+      await store.articles.updateOne({ _id: current._id }, { $set: { sourceUpdatedAt, lastReceivedAt: receivedAt } }, { session });
     }
-    await store.syncLogs.insertOne({ _id: randomUUID(), formId, responseId: item.responseId, submittedAt: item.submittedAt, receivedAt, outcome }, { session });
+    await store.syncLogs.insertOne({ _id: randomUUID(), folderId, articleId: item.articleId, sourceUpdatedAt: item.sourceUpdatedAt, receivedAt, outcome }, { session });
     return outcome;
   });
 }
@@ -70,14 +70,14 @@ export async function ingestArticles(input: unknown, receivedAt = new Date()) {
     throw error;
   }
   const store = await getArticleStore();
-  const { formId } = batch;
+  const { folderId } = batch;
   const results = await runBatch(batch.items, {
-    idKey: "responseId",
-    idOf: item => item.responseId,
-    logInvalid: (responseId, reason) => store.syncLogs.insertOne({
-      _id: randomUUID(), formId, responseId, submittedAt: null, receivedAt, outcome: "invalid", reason,
+    idKey: "articleId",
+    idOf: item => item.articleId,
+    logInvalid: (articleId, reason) => store.syncLogs.insertOne({
+      _id: randomUUID(), folderId, articleId, sourceUpdatedAt: null, receivedAt, outcome: "invalid", reason,
     }),
-    apply: item => applyItem(store, formId, item, receivedAt),
+    apply: item => applyItem(store, folderId, item, receivedAt),
     unavailable: storeUnavailable,
   });
   return { receivedAt: receivedAt.toISOString(), results };
