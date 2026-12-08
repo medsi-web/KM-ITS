@@ -5,10 +5,11 @@ import { sourceTransaction } from "../../lib/transaction.ts";
 import type { ArchiveRecord, ArchiveSyncLog, IngestionOutcome } from "./models.ts";
 import { getArchiveStore, type ArchiveStore } from "./store.ts";
 import { payloadHash, validateObservation, type ArchiveObservation } from "./validation.ts";
+import { SOURCE_ID } from "../../lib/fields.ts";
 
 function safeField(input: unknown, key: string): string {
   const value = input && typeof input === "object" ? (input as Record<string, unknown>)[key] : undefined;
-  return typeof value === "string" && /^[A-Za-z0-9_-]{1,200}$/.test(value) ? value : "unknown";
+  return typeof value === "string" && SOURCE_ID.test(value) ? value : "unknown";
 }
 
 function storeUnavailable(message = "Transactional archive storage is unavailable."): ApiError {

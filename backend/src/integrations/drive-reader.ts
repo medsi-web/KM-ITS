@@ -1,11 +1,11 @@
 import { createHash, createSign } from "node:crypto";
 import { ApiError } from "../lib/http.ts";
 import { setting } from "../lib/config.ts";
+import { SOURCE_ID } from "../lib/fields.ts";
 
 const DRIVE_API = "https://www.googleapis.com/drive/v3/files/";
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
 const READ_SCOPE = "https://www.googleapis.com/auth/drive.readonly";
-const FILE_ID = /^[A-Za-z0-9_-]{1,200}$/;
 const MAX_PDF_BYTES = 50 * 1024 * 1024;
 
 export class DriveSourceMissing extends Error {
@@ -94,7 +94,7 @@ export function createDriveReader(fetcher: typeof fetch = fetch): DriveReader {
   }
 
   async function file(fileId: string, anonymous = false): Promise<DriveFile> {
-    if (!FILE_ID.test(fileId)) throw new DriveSourceMissing("INVALID_DRIVE_REFERENCE");
+    if (!SOURCE_ID.test(fileId)) throw new DriveSourceMissing("INVALID_DRIVE_REFERENCE");
     const fields = anonymous ? "id,mimeType,trashed,sha256Checksum,size" : "id,mimeType,trashed,parents,sha256Checksum,size";
     const url = new URL(`${DRIVE_API}${encodeURIComponent(fileId)}`);
     url.searchParams.set("fields", fields);
@@ -107,12 +107,12 @@ export function createDriveReader(fetcher: typeof fetch = fetch): DriveReader {
     const data = body as DriveFile;
     if (data.id !== fileId || data.trashed || typeof data.mimeType !== "string") throw new DriveSourceMissing("DRIVE_REFERENCE_MISMATCH");
     if (data.sha256Checksum !== undefined && (typeof data.sha256Checksum !== "string" || !/^[a-fA-F0-9]{64}$/.test(data.sha256Checksum))) throw unavailable();
-    if (data.parents !== undefined && (!Array.isArray(data.parents) || data.parents.some((parent) => typeof parent !== "string" || !FILE_ID.test(parent)))) throw unavailable();
+    if (data.parents !== undefined && (!Array.isArray(data.parents) || data.parents.some((parent) => typeof parent !== "string" || !SOURCE_ID.test(parent)))) throw unavailable();
     return data;
   }
 
   async function sourceScope(pdf: DriveFile, root: string): Promise<void> {
-    if (!FILE_ID.test(root)) throw new DriveSourceMissing("INVALID_SOURCE_FOLDER");
+    if (!SOURCE_ID.test(root)) throw new DriveSourceMissing("INVALID_SOURCE_FOLDER");
     let parents = pdf.parents ?? [];
     const seen = new Set<string>();
     for (let depth = 0; depth < 20; depth++) {

@@ -1,10 +1,10 @@
 import { ApiError } from "../../lib/http.ts";
 import { archiveMinistries } from "../archives/sources.ts";
 import type { KnowledgeGroup } from "./store.ts";
+import { CONTROL_CHARS } from "../../lib/fields.ts";
 
 export type GroupFields = Pick<KnowledgeGroup, "slug" | "ministryId" | "name" | "title" | "description" | "driveUrl" | "order" | "hidden">;
 const FIELDS = ["slug", "ministryId", "name", "title", "description", "driveUrl", "order", "hidden"] as const;
-const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/;
 export const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 function invalid(field: string, rule: string): never {
@@ -12,7 +12,7 @@ function invalid(field: string, rule: string): never {
 }
 
 function text(value: unknown, field: string, max: number, required: boolean): string {
-  if (typeof value !== "string" || value.length > max || CONTROL.test(value)) invalid(field, `must be text of at most ${max} characters`);
+  if (typeof value !== "string" || value.length > max || CONTROL_CHARS.test(value)) invalid(field, `must be text of at most ${max} characters`);
   const result = value.trim();
   if (required && !result) invalid(field, "is required");
   return result;

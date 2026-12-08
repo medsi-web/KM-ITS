@@ -1,7 +1,7 @@
 import { ApiError } from "../../lib/http.ts";
 import { setting } from "../../lib/config.ts";
+import { SOURCE_ID } from "../../lib/fields.ts";
 
-const ID = /^[A-Za-z0-9_-]{1,200}$/;
 
 // A registered Drive folder the connector scans (archive.sources).
 export interface ArchiveSource { streamId: string; folderId: string }
@@ -22,7 +22,7 @@ function readList(name: string, code: string, message: string, check: (item: Rec
 }
 
 function unique(seen: Set<string>, value: unknown) {
-  if (typeof value !== "string" || !ID.test(value) || seen.has(value)) throw Error();
+  if (typeof value !== "string" || !SOURCE_ID.test(value) || seen.has(value)) throw Error();
   seen.add(value);
 }
 

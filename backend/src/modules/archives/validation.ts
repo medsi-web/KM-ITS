@@ -2,6 +2,7 @@ import { payloadHash } from "../../lib/canonical.ts";
 import { ApiError } from "../../lib/http.ts";
 import type { ArchiveSnapshot } from "./models.ts";
 import { archiveMinistries, archiveSources, type ArchiveSource } from "./sources.ts";
+import { CONTROL_CHARS, SOURCE_ID } from "../../lib/fields.ts";
 
 export { payloadHash };
 
@@ -31,13 +32,13 @@ function object(value: unknown, keys: string[]): Record<string, unknown> {
 
 // Trimmed text without control characters; `empty` allows blank values.
 function string(value: unknown, max: number, empty = false): string {
-  if (typeof value !== "string" || value.length > max || (!empty && !value.trim()) || /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(value)) invalid();
+  if (typeof value !== "string" || value.length > max || (!empty && !value.trim()) || CONTROL_CHARS.test(value)) invalid();
   return value.trim();
 }
 
 function id(value: unknown): string {
   const result = string(value, 200);
-  if (!/^[A-Za-z0-9_-]+$/.test(result)) invalid();
+  if (!SOURCE_ID.test(result)) invalid();
   return result;
 }
 
