@@ -47,8 +47,9 @@ export function configFilePath(): string | null {
   if (explicit) return path.resolve(explicit);
   for (const directory of [process.cwd(), path.dirname(process.cwd())]) {
     for (const name of [LOCAL_CONFIG_FILE_NAME, CONFIG_FILE_NAME]) {
-      const candidate = path.join(directory, name);
-      if (existsSync(candidate)) return candidate;
+      // Runtime lookup must not make Turbopack package local workspace files.
+      const candidate = path.join(/* turbopackIgnore: true */ directory, name);
+      if (existsSync(/* turbopackIgnore: true */ candidate)) return candidate;
     }
   }
   return null;

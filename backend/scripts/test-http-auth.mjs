@@ -5,7 +5,8 @@ import { randomBytes } from "node:crypto";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { createServer } from "node:net";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
+import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import newman from "newman";
@@ -19,6 +20,15 @@ import { initializeKnowledge } from "../src/modules/knowledge/store.ts";
 import { initializeEvents } from "../src/modules/events/store.ts";
 import { initializeArticles } from "../src/modules/articles/store.ts";
 import { ingestionSecretHash } from "../src/integrations/apps-script.ts";
+
+const buildDir = fileURLToPath(new URL("../../frontend/.next/", import.meta.url));
+const manifests = (await readdir(buildDir, { recursive: true })).filter(file => file.endsWith(".nft.json"));
+assert.ok(manifests.length, "Build the app before checking deployment traces.");
+const privateConfig = /^(?:\.env(?:\..+)?|\.clasp\.json|kmits\.config\.local\.json|script-properties\.local\.json)$/i;
+for (const manifest of manifests) {
+  const { files } = JSON.parse(await readFile(join(buildDir, manifest), "utf8"));
+  assert.ok(files.every(file => !privateConfig.test(basename(file))), `Private configuration in ${manifest}.`);
+}
 
 let replica;
 let child;
