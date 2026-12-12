@@ -10,14 +10,17 @@ export async function limitLogin(store: AuthStore, usernameInput: unknown, brows
   let username: string;
   try { username = normalizedUsername(usernameInput); } catch { username = "invalid"; }
   const window = Math.floor(now / 600000);
-  // Count every attempt, including successful attempts and attempts already blocked
-  // in another scope. Cookie resets cannot bypass the username/global ceilings.
+  // Once the global quota is exhausted, stop before writing per-identity counters.
+  // Within that quota, account for both the browser and the username.
   let blocked = false;
   for (const [scope, maximum] of [["global", 120], [`browser:${tokenHash(browser)}`, 20], [`username:${tokenHash(username)}`, 10]] as const) {
     const record = await store.rates.findOneAndUpdate({ _id: `${scope}:${window}` }, {
       $inc: { count: 1 }, $setOnInsert: { expiresAt: new Date((window + 1) * 600000) },
     }, { upsert: true, returnDocument: "after" });
-    if (!record || record.count > maximum) blocked = true;
+    if (!record || record.count > maximum) {
+      if (scope === "global") throw invalidLogin();
+      blocked = true;
+    }
   }
   if (blocked) throw invalidLogin();
 }

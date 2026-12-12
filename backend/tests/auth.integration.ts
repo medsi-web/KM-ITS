@@ -141,6 +141,16 @@ test("rate limits share normalized username across browsers, browser across user
   await assert.rejects(limitLogin(store, "another", browser, now), isStatus(401));
 });
 
+test("an exhausted global login quota does not create username or browser counters", async () => {
+  const now = Date.now();
+  const window = Math.floor(now / 600000);
+  await store.rates.insertOne({ _id: `global:${window}`, count: 120, expiresAt: new Date(now + 600000) });
+
+  await assert.rejects(limitLogin(store, "new-username", opaqueToken(), now), isStatus(401));
+
+  assert.equal(await store.rates.countDocuments({}), 1);
+});
+
 test("fixed 24h hashed sessions rotate, expire, logout and bootstrap serialization", async () => {
   const secretHash = await hashPassword(secret);
   const results = await Promise.allSettled([bootstrapSuperAdmin(store, "owner", secretHash), bootstrapSuperAdmin(store, "other", secretHash)]);
